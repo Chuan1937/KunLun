@@ -12,7 +12,8 @@ data:
   # Input channels (in order)
   base_channels: [GR, PE, SP, CAL, AC, DEN, CNL, RXO, RT, DEVI, BIT]
 
-  # CNL cap
+  # CNL cleaning
+  cnl_min: -10.0
   cnl_max: 60.0
 
   # BIT correction
@@ -28,8 +29,32 @@ data:
     PERM: 0.01
     SW: 99.9
 
-  # Clip ranges
+  # Valid ranges for targets (outside → invalid)
+  valid_ranges:
+    POR: [0, 30]
+    PERM: [0.001, 500]
+    SW: [0, 100]
+
+  # Physical ranges for input clipping (outside → NaN before interpolation)
+  physical_ranges:
+    GR: [0, 500]
+    PE: [0, 20]
+    SP: [-200, 200]
+    CAL: [0, 50]
+    AC: [0, 200]
+    DEN: [1.5, 3.5]
+    CNL: [-10, 60]
+    RXO: [0, 100000]
+    RT: [0, 100000]
+    DEVI: [0, 90]
+    BIT: [0, 50]
+
+  # Clip ranges for final predictions
   clip_ranges:
     POR: [0.0, 30.0]
     PERM: [0.001, 500.0]
     SW: [0.0, 99.9]
+
+  # Target transform deltas (to avoid log(0))
+  por_delta: 0.01
+  sw_delta: 1.0

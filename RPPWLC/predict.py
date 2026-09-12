@@ -1,5 +1,5 @@
 """
-Standalone prediction script for RPPWLC competition.
+Standalone prediction script for RPPWLC competition (E200+).
 Loads trained NN models and generates result.json from raw test data.
 
 Usage:
@@ -32,60 +32,66 @@ def load_models(model_dir, device):
     import yaml
     model_dir = Path(model_dir)
     models = []
-
-    # Find config
-    config_path = None
-    for cfg_file in ['configs/resunet_transformer.yaml', 'configs/resunet.yaml', 'configs/tcn.yaml']:
-        p = BASE_DIR / cfg_file
-        if p.exists():
-            config_path = p
-            break
-
-    if config_path is None:
-        raise FileNotFoundError("No model config found")
-
-    with open(config_path) as f:
-        config = yaml.safe_load(f)
-
-    # Get channel names
-    base = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'BIT']
-    derived = ['log_RT', 'log_RXO', 'log_RT_RXO_ratio', 'CAL_minus_BIT', 'DEN_x_CNL']
-    angular = ['AZIM_sin', 'AZIM_cos', 'DEVI_sin', 'DEVI_cos']
-    depth = ['depth_norm', 'depth_from_top']
-    wz = [f'{c}_wz' for c in base]
-    masks = [f'{c}_mask' for c in base]
-    channel_names = base + derived + angular + depth + wz + masks
-    config['model']['in_channels'] = len(channel_names)
-
-    # Load model
-    model_name = config['model']['name']
-    kwargs = {k: v for k, v in config['model'].items() if k != 'name'}
-
-    if model_name == 'tcn':
-        from src.models.tcn import TCNModel
-        ModelClass = TCNModel
-    elif model_name == 'resunet1d':
-        from src.models.resunet1d import ResUNet1D
-        ModelClass = ResUNet1D
-    elif model_name == 'resunet_transformer':
-        from src.models.resunet_transformer import ResUNetTransformer
-        ModelClass = ResUNetTransformer
-    else:
-        raise ValueError(f"Unknown model: {model_name}")
+    target_stats = None
+    thresholds = {'POR': 0.5, 'PERM': 0.5, 'SW': 0.5}
+    channel_names = None
+    model_config = None
 
     # Load fold checkpoints
     for fold_idx in range(5):
         ckpt_path = model_dir / f'fold{fold_idx}_best.pt'
         if not ckpt_path.exists():
             continue
-        model = ModelClass(**kwargs)
         ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+
+        # Get config from first checkpoint
+        if model_config is None:
+            model_config = ckpt['config']
+
+        # Get target stats from first checkpoint
+        if target_stats is None and 'target_stats' in ckpt:
+            target_stats = ckpt['target_stats']
+
+        # Get channel names
+        if channel_names is None and 'channel_names' in ckpt:
+            channel_names = ckpt['channel_names']
+
+        # Get thresholds (use last fold's thresholds)
+        if 'thresholds' in ckpt:
+            thresholds = ckpt['thresholds']
+
+        # Build model
+        name = model_config['model']['name']
+        kwargs = {k: v for k, v in model_config['model'].items() if k != 'name'}
+
+        if name == 'tcn':
+            from src.models.tcn import TCNModel
+            model = TCNModel(**kwargs)
+        elif name == 'resunet1d':
+            from src.models.resunet1d import ResUNet1D
+            model = ResUNet1D(**kwargs)
+        elif name == 'resunet_transformer':
+            from src.models.resunet_transformer import ResUNetTransformer
+            model = ResUNetTransformer(**kwargs)
+        else:
+            raise ValueError(f"Unknown model: {name}")
+
         model.load_state_dict(ckpt['model_state_dict'])
         model.to(device)
         model.eval()
         models.append(model)
 
-    return models, channel_names, config
+    # Fallback channel names
+    if channel_names is None:
+        base = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'BIT']
+        derived = ['log_RT', 'log_RXO', 'log_RT_RXO_ratio', 'CAL_minus_BIT', 'DEN_x_CNL']
+        angular = ['AZIM_sin', 'AZIM_cos', 'DEVI_sin', 'DEVI_cos']
+        depth = ['depth_norm', 'depth_from_top']
+        wz = [f'{c}_wz' for c in base]
+        masks = [f'{c}_mask' for c in base]
+        channel_names = base + derived + angular + depth + wz + masks
+
+    return models, channel_names, model_config, target_stats, thresholds
 
 
 def main():
@@ -103,11 +109,9 @@ def main():
     if args.model_dir:
         model_dir = Path(args.model_dir)
     else:
-        # Auto-find best model directory
         exp_base = BASE_DIR / 'experiments'
         candidates = sorted(exp_base.glob('*/fold0_best.pt'))
         if not candidates:
-            # Fallback: models/ directory
             candidates = sorted((BASE_DIR / 'models').glob('fold0_best.pt'))
         if candidates:
             model_dir = candidates[0].parent
@@ -116,12 +120,17 @@ def main():
             sys.exit(1)
 
     print(f"Loading models from {model_dir}")
-    models, channel_names, model_config = load_models(model_dir, device)
+    models, channel_names, model_config, target_stats, thresholds = load_models(model_dir, device)
     print(f"  Loaded {len(models)} fold models")
     print(f"  Channel count: {len(channel_names)}")
+    print(f"  Thresholds: {thresholds}")
 
     if not models:
         print("ERROR: No models loaded!")
+        sys.exit(1)
+
+    if target_stats is None:
+        print("ERROR: No target_stats in checkpoint! Cannot inverse-transform predictions.")
         sys.exit(1)
 
     # Load test data
@@ -134,15 +143,6 @@ def main():
     # Inference
     from src.inference import infer_well
     from src.postprocess import apply_postprocess
-
-    # Load thresholds if available
-    thresholds = {'POR': 0.5, 'PERM': 0.5, 'SW': 0.5}
-    thresh_path = BASE_DIR / 'artifacts' / 'gate_thresholds.json'
-    if not thresh_path.exists():
-        thresh_path = model_dir / 'gate_thresholds.json'
-    if thresh_path.exists():
-        with open(thresh_path) as f:
-            thresholds = json.load(f)
 
     window = model_config['training']['window']
     stride = model_config['training']['stride']
@@ -166,8 +166,8 @@ def main():
         for k in all_preds:
             all_preds[k] /= len(models)
 
-        # Apply thresholds and snap boundaries
-        final = apply_postprocess(all_preds, thresholds)
+        # Apply inverse transform + thresholds + snap + clip
+        final = apply_postprocess(all_preds, thresholds, target_stats)
 
         # Build JSON predictions
         depth = well_data['depth']
@@ -184,8 +184,8 @@ def main():
     # Build result.json
     result = {
         "modelId": "",
-        "modelName": "RPPWLC_NN_v1",
-        "version": "1.0",
+        "modelName": "RPPWLC_NN_v2",
+        "version": "2.0",
         "resultData": result_data,
     }
 

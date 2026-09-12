@@ -1,9 +1,12 @@
 """
-Main training script for RPPWLC neural network models.
-Usage:
-    python train.py --config configs/tcn.yaml --fold 0
-    python train.py --config configs/resunet.yaml --fold 0
-    python train.py --config configs/resunet_transformer.yaml --fold 0
+Main training script for RPPWLC neural network models (E200+).
+Key fixes over E10x:
+- Target standardization in log/log10 space
+- Valid-masked gate BCE
+- Physical-only augmentation
+- BF16 forward, FP32 loss (no GradScaler)
+- Curriculum: gate-only for first N epochs
+- Threshold search during validation
 """
 import argparse
 import json
@@ -32,7 +35,7 @@ from src.dataset import WellLogDataset, collate_fn
 from src.losses import MultiTaskLoss
 from src.metric import compute_metrics
 from src.inference import infer_well
-from src.postprocess import optimize_thresholds, apply_postprocess
+from src.postprocess import optimize_thresholds, apply_postprocess, inverse_transform_preds
 
 
 def load_model(config, device):
@@ -93,11 +96,86 @@ def get_channel_names():
     return base + derived + angular + depth + wz + masks
 
 
-def validate_full_well(model, wells_val, channel_names, cfg, device):
+def get_physical_indices(channel_names):
+    """Get indices of channels that should be augmented (physical measurements)."""
+    base = {'GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'BIT'}
+    derived = {'log_RT', 'log_RXO', 'log_RT_RXO_ratio', 'CAL_minus_BIT', 'DEN_x_CNL'}
+    wz = {f'{c}_wz' for c in base}
+    physical_names = base | derived | wz
+    return [i for i, name in enumerate(channel_names) if name in physical_names]
+
+
+def compute_target_stats(wells, well_fold_map, fold_idx, config):
+    """Compute target standardization stats from training wells only."""
+    boundaries = config.get('boundaries', {'POR': 0.1, 'PERM': 0.01, 'SW': 99.9})
+    valid_ranges = config.get('valid_ranges', {
+        'POR': [0, 30], 'PERM': [0.001, 500], 'SW': [0, 100]
+    })
+    por_delta = config.get('por_delta', 0.01)
+    sw_delta = config.get('sw_delta', 1.0)
+
+    all_por, all_perm, all_sw = [], [], []
+
+    for log_id, data in wells.items():
+        if well_fold_map.get(log_id) == fold_idx:
+            continue  # skip val wells
+        if 'targets' not in data or 'valid' not in data:
+            continue
+
+        targets = data['targets']
+        bnd = data['boundaries']
+        val = data['valid']
+
+        # POR: non-boundary, valid
+        if 'POR' in targets and 'POR' in val:
+            por = targets['POR']
+            mask = (bnd['POR'] < 0.5) & (val['POR'] > 0.5)
+            if mask.any():
+                all_por.append(np.log(np.clip(por[mask], 1e-6, None) + por_delta))
+
+        # PERM: non-boundary, valid
+        if 'PERM' in targets and 'PERM' in val:
+            perm = targets['PERM']
+            mask = (bnd['PERM'] < 0.5) & (val['PERM'] > 0.5)
+            if mask.any():
+                all_perm.append(np.log10(np.clip(perm[mask], 1e-6, None)))
+
+        # SW: non-boundary, valid
+        if 'SW' in targets and 'SW' in val:
+            sw = targets['SW']
+            mask = (bnd['SW'] < 0.5) & (val['SW'] > 0.5)
+            if mask.any():
+                all_sw.append(np.log(np.clip(sw[mask], 1e-6, None) + sw_delta))
+
+    stats = {}
+    for name, vals in [('por', all_por), ('perm', all_perm), ('sw', all_sw)]:
+        if vals:
+            v = np.concatenate(vals)
+            stats[name] = {'mu': float(np.mean(v)), 'sigma': float(max(np.std(v), 1e-6))}
+        else:
+            stats[name] = {'mu': 0.0, 'sigma': 1.0}
+
+    stats['por_delta'] = por_delta
+    stats['sw_delta'] = sw_delta
+
+    print(f"  Target stats:")
+    print(f"    POR:  mu={stats['por']['mu']:.4f} sigma={stats['por']['sigma']:.4f} (n={sum(len(v) for v in all_por)})")
+    print(f"    PERM: mu={stats['perm']['mu']:.4f} sigma={stats['perm']['sigma']:.4f} (n={sum(len(v) for v in all_perm)})")
+    print(f"    SW:   mu={stats['sw']['mu']:.4f} sigma={stats['sw']['sigma']:.4f} (n={sum(len(v) for v in all_sw)})")
+
+    return stats
+
+
+def validate_full_well(model, wells_val, channel_names, cfg, device, stats, thresholds):
     """Run full-well sliding window inference on validation wells."""
     model.eval()
     all_por_true, all_perm_true, all_sw_true = [], [], []
     all_por_pred, all_perm_pred, all_sw_pred = [], [], []
+
+    # Collect raw OOF for threshold search
+    oof_gate_por, oof_gate_perm, oof_gate_sw = [], [], []
+    oof_reg_por, oof_reg_perm, oof_reg_sw = [], [], []
+    oof_true_por, oof_true_perm, oof_true_sw = [], [], []
 
     for log_id, well_data in tqdm(wells_val.items(), desc="Validating", ncols=80, leave=False):
         outputs = infer_well(model, well_data, channel_names,
@@ -105,15 +183,21 @@ def validate_full_well(model, wells_val, channel_names, cfg, device):
                             stride=cfg['training']['stride'],
                             device=device)
 
-        # Get targets
         if 'targets' not in well_data:
             continue
         targets = well_data['targets']
-        boundaries = well_data['boundaries']
 
-        # For now, use gate threshold 0.5 (will optimize later)
-        thresh = {'POR': 0.5, 'PERM': 0.5, 'SW': 0.5}
-        final = apply_postprocess(outputs, thresh)
+        # Apply postprocess with inverse transform
+        final = apply_postprocess(outputs, thresholds, stats)
+
+        # Collect raw OOF for threshold search
+        N = len(well_data['depth'])
+        oof_gate_por.append(outputs['gate_por'])
+        oof_gate_perm.append(outputs['gate_perm'])
+        oof_gate_sw.append(outputs['gate_sw'])
+        oof_reg_por.append(outputs['reg_por'])
+        oof_reg_perm.append(outputs['reg_perm'])
+        oof_reg_sw.append(outputs['reg_sw'])
 
         for tgt in ['POR', 'PERM', 'SW']:
             true_vals = targets.get(tgt, None)
@@ -122,29 +206,63 @@ def validate_full_well(model, wells_val, channel_names, cfg, device):
                 if tgt == 'POR':
                     all_por_true.append(true_vals)
                     all_por_pred.append(pred_vals)
+                    oof_true_por.append(true_vals)
                 elif tgt == 'PERM':
                     all_perm_true.append(true_vals)
                     all_perm_pred.append(pred_vals)
+                    oof_true_perm.append(true_vals)
                 elif tgt == 'SW':
                     all_sw_true.append(true_vals)
                     all_sw_pred.append(pred_vals)
+                    oof_true_sw.append(true_vals)
 
     if not all_por_true:
-        return {'Total_Score': 0, 'Acc_POR': 0, 'Acc_PERM': 0, 'Acc_SW': 0}
+        return {'Total_Score': 0, 'Acc_POR': 0, 'Acc_PERM': 0, 'Acc_SW': 0}, thresholds
 
     metrics = compute_metrics(
         np.concatenate(all_por_true), np.concatenate(all_por_pred),
         np.concatenate(all_perm_true), np.concatenate(all_perm_pred),
         np.concatenate(all_sw_true), np.concatenate(all_sw_pred))
-    return metrics
+
+    # Threshold search on OOF
+    if len(oof_true_por) > 0 and len(oof_true_perm) > 0:
+        oof_preds_raw = {
+            'gate_por': np.concatenate(oof_gate_por),
+            'gate_perm': np.concatenate(oof_gate_perm),
+            'gate_sw': np.concatenate(oof_gate_sw),
+            'reg_por': np.concatenate(oof_reg_por),
+            'reg_perm': np.concatenate(oof_reg_perm),
+            'reg_sw': np.concatenate(oof_reg_sw),
+        }
+        oof_targets = {
+            'POR': np.concatenate(oof_true_por),
+            'PERM': np.concatenate(oof_true_perm),
+            'SW': np.concatenate(oof_true_sw),
+        }
+        oof_boundaries = {}  # not needed for threshold search
+        new_thresholds = optimize_thresholds(oof_preds_raw, oof_targets, oof_boundaries, stats)
+
+        # Re-score with optimized thresholds
+        final_opt = apply_postprocess(oof_preds_raw, new_thresholds, stats)
+        metrics_opt = compute_metrics(
+            oof_targets['POR'], final_opt['POR'],
+            oof_targets['PERM'], final_opt['PERM'],
+            oof_targets['SW'], final_opt['SW'])
+
+        if metrics_opt['Total_Score'] > metrics['Total_Score']:
+            metrics = metrics_opt
+            thresholds = new_thresholds
+
+    return metrics, thresholds
 
 
-def train_fold(fold_idx, config, wells_all, well_fold_map, device):
+def train_fold(fold_idx, config, wells_all, well_fold_map, device, data_config):
     """Train one fold."""
     cfg = config
     tc = cfg['training']
     model_name = cfg['model']['name']
-    exp_dir = PROJECT_ROOT / 'experiments' / f'E10{0 if model_name=="tcn" else (1 if model_name=="resunet1d" else 2)}_{model_name}'
+    exp_name = f"E200_{model_name}"
+    exp_dir = PROJECT_ROOT / 'experiments' / exp_name
     exp_dir.mkdir(parents=True, exist_ok=True)
 
     # Split wells
@@ -159,6 +277,14 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device):
     in_channels = len(channel_names)
     cfg['model']['in_channels'] = in_channels
 
+    # Compute target stats from training wells
+    print("  Computing target stats...")
+    target_stats = compute_target_stats(train_wells, well_fold_map, fold_idx, data_config)
+
+    # Physical channel indices for augmentation
+    physical_indices = get_physical_indices(channel_names)
+    print(f"  Channels: {in_channels} total, {len(physical_indices)} physical")
+
     # Dataset
     aug_cfg = {
         'noise_std': tc.get('aug_noise_std', 0.01),
@@ -169,7 +295,8 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device):
     train_ds = WellLogDataset(train_wells, channel_names,
                               window=tc['window'],
                               crops_per_epoch=tc.get('crops_per_epoch', 2500),
-                              augment=True, aug_config=aug_cfg)
+                              augment=True, aug_config=aug_cfg,
+                              physical_indices=physical_indices)
     train_loader = DataLoader(train_ds, batch_size=tc['batch_size'],
                               shuffle=True, num_workers=tc.get('num_workers', 4),
                               collate_fn=collate_fn, pin_memory=True, drop_last=True)
@@ -182,7 +309,6 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device):
     # Optimizer
     optimizer = torch.optim.AdamW(model.parameters(), lr=tc['lr'],
                                    weight_decay=tc['weight_decay'])
-    # Scheduler: warmup + cosine
     total_steps = tc['max_epochs'] * len(train_loader)
     warmup_steps = int(total_steps * tc.get('warmup_ratio', 0.05))
 
@@ -194,51 +320,55 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device):
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
 
-    # Loss
-    lw = tc.get('loss_weights', {})
-    criterion = MultiTaskLoss(
-        w_por=lw.get('POR_reg', 0.30),
-        w_perm=lw.get('PERM_reg', 0.35),
-        w_sw=lw.get('SW_reg', 0.35),
-        w_gate=lw.get('gate', 0.50),
-        w_joint=lw.get('joint', 0.10),
-    )
-
     # EMA
     ema = EMA(model, decay=tc.get('ema_decay', 0.999))
 
-    # AMP
-    scaler = torch.amp.GradScaler('cuda')
-    use_amp = True
+    # Curriculum
+    gate_only_epochs = tc.get('curriculum_gate_epochs', 0)
 
     # Training loop
     best_score = -1
     best_epoch = 0
     patience = tc.get('early_stopping', 8)
     patience_counter = 0
+    current_thresholds = {'POR': 0.5, 'PERM': 0.5, 'SW': 0.5}
 
     for epoch in range(tc['max_epochs']):
+        # Create loss with curriculum
+        gate_only = epoch < gate_only_epochs
+        lw = tc.get('loss_weights', {})
+        criterion = MultiTaskLoss(
+            target_stats=target_stats,
+            w_por=lw.get('POR_reg', 0.30),
+            w_perm=lw.get('PERM_reg', 0.35),
+            w_sw=lw.get('SW_reg', 0.35),
+            w_gate=lw.get('gate', 0.50),
+            w_joint=lw.get('joint', 0.10),
+            gate_only=gate_only,
+        ).to(device)
+
         model.train()
         epoch_loss = 0
         n_batches = 0
         t0 = time.time()
 
-        pbar = tqdm(train_loader, desc=f"Epoch {epoch}", ncols=80, leave=False)
+        pbar = tqdm(train_loader, desc=f"Epoch {epoch}{'[gate]' if gate_only else ''}", ncols=80, leave=False)
         for batch in pbar:
             x = batch['x'].to(device)
             targets = {k: v.to(device) for k, v in batch['targets'].items()}
             boundaries = {k: v.to(device) for k, v in batch['boundaries'].items()}
+            valid = {k: v.to(device) for k, v in batch['valid'].items()}
 
             optimizer.zero_grad()
-            with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=use_amp):
+            # BF16 forward, FP32 loss
+            with torch.autocast(device_type='cuda', dtype=torch.bfloat16):
                 preds = model(x)
-                loss, loss_dict = criterion(preds, targets, boundaries)
 
-            scaler.scale(loss).backward()
-            scaler.unscale_(optimizer)
+            loss, loss_dict = criterion(preds, targets, boundaries, valid)
+
+            loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), tc.get('gradient_clip', 1.0))
-            scaler.step(optimizer)
-            scaler.update()
+            optimizer.step()
             scheduler.step()
 
             ema.update(model)
@@ -250,22 +380,25 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device):
         dt = time.time() - t0
         print(f"  Epoch {epoch}: loss={avg_loss:.4f} time={dt:.0f}s")
 
-        # Validate every 2 epochs (full well inference is expensive)
+        # Validate every 2 epochs
         if epoch % 2 == 0 or epoch == tc['max_epochs'] - 1:
-            # Use EMA weights for validation
             ema.apply(model)
-            metrics = validate_full_well(model, val_wells, channel_names, cfg, device)
+            metrics, updated_thresholds = validate_full_well(
+                model, val_wells, channel_names, cfg, device, target_stats, current_thresholds)
             ema.restore(model)
 
             score = metrics['Total_Score']
             print(f"  Val: Acc_POR={metrics['Acc_POR']:.4f} Acc_PERM={metrics['Acc_PERM']:.4f} "
                   f"Acc_SW={metrics['Acc_SW']:.4f} Total={score:.4f}")
+            print(f"  Thresholds: {updated_thresholds}")
 
             if score > best_score:
                 best_score = score
                 best_epoch = epoch
                 patience_counter = 0
-                # Save best checkpoint (EMA weights)
+                current_thresholds = updated_thresholds
+
+                # Save best checkpoint with stats and thresholds
                 ema.apply(model)
                 ckpt_path = exp_dir / f'fold{fold_idx}_best.pt'
                 torch.save({
@@ -274,9 +407,12 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device):
                     'score': score,
                     'metrics': metrics,
                     'config': cfg,
+                    'target_stats': target_stats,
+                    'thresholds': updated_thresholds,
+                    'channel_names': channel_names,
                 }, ckpt_path)
                 ema.restore(model)
-                print(f"  ✓ Best model saved (score={score:.4f})")
+                print(f"  Best model saved (score={score:.4f})")
             else:
                 patience_counter += 1
                 if patience_counter >= patience:
@@ -290,9 +426,16 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device):
         'best_epoch': best_epoch,
         'total_epochs': epoch + 1,
         'model': model_name,
+        'experiment': exp_name,
+        'thresholds': current_thresholds,
+        'target_stats': {k: v for k, v in target_stats.items() if k in ['por', 'perm', 'sw']},
     }
     with open(exp_dir / f'fold{fold_idx}_metrics.json', 'w') as f:
         json.dump(final_metrics, f, indent=2)
+
+    # Save thresholds separately
+    with open(exp_dir / 'gate_thresholds.json', 'w') as f:
+        json.dump(current_thresholds, f, indent=2)
 
     gc.collect()
     torch.cuda.empty_cache()
@@ -306,11 +449,9 @@ def main():
     parser.add_argument('--seed', type=int, default=2026)
     args = parser.parse_args()
 
-    # Load config
     with open(args.config) as f:
         config = yaml.safe_load(f)
 
-    # Seed
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     if torch.cuda.is_available():
@@ -324,8 +465,8 @@ def main():
     # Load data config
     data_config = load_config()
 
-    # Prepare wells
-    cache_dir = PROJECT_ROOT / 'cache' / 'train_wells'
+    # Prepare wells (with new preprocessing)
+    cache_dir = PROJECT_ROOT / 'cache' / 'train_wells_v2'
     print("Loading and preparing wells...")
     wells = prepare_all_wells(PROJECT_ROOT / data_config['train_dir'],
                               config=data_config, has_targets=True,
@@ -347,12 +488,12 @@ def main():
     folds = range(5) if args.fold < 0 else [args.fold]
     scores = []
     for fold in folds:
-        score = train_fold(fold, config, wells, well_fold_map, device)
+        score = train_fold(fold, config, wells, well_fold_map, device, data_config)
         scores.append(score)
 
     print(f"\n{'='*60}")
     print(f"Results: {[f'{s:.4f}' for s in scores]}")
-    print(f"Mean: {np.mean(scores):.4f} ± {np.std(scores):.4f}")
+    print(f"Mean: {np.mean(scores):.4f} +/- {np.std(scores):.4f}")
     print(f"{'='*60}")
 
 

@@ -1,71 +1,102 @@
-"""Loss functions aligned with official competition metric."""
+"""Loss functions for E200 pipeline.
+- Gate BCE masked by target validity
+- Regression in standardized log/log10 space (SmoothL1)
+- Curriculum support: gate-only mode for early epochs"""
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 
 class MultiTaskLoss(nn.Module):
-    """Combined loss for gate classification + conditional regression."""
+    """Combined loss with log-space standardized regression."""
 
-    def __init__(self, w_por=0.30, w_perm=0.35, w_sw=0.35,
-                 w_gate=0.50, w_joint=0.10):
+    def __init__(self, target_stats, w_por=0.30, w_perm=0.35, w_sw=0.35,
+                 w_gate=0.50, w_joint=0.10, gate_only=False):
         super().__init__()
         self.w_por = w_por
         self.w_perm = w_perm
         self.w_sw = w_sw
         self.w_gate = w_gate
         self.w_joint = w_joint
+        self.gate_only = gate_only
         self.bce = nn.BCEWithLogitsLoss(reduction='none')
-        self.smooth_l1 = nn.SmoothL1Loss(reduction='none')
+        self.smooth_l1 = nn.SmoothL1Loss(reduction='none', beta=0.5)
 
-    def forward(self, preds, targets, boundaries):
+        # Register target stats as buffers (move with model to device)
+        self.register_buffer('por_mu', torch.tensor(target_stats['por']['mu']))
+        self.register_buffer('por_sigma', torch.tensor(target_stats['por']['sigma']))
+        self.register_buffer('perm_mu', torch.tensor(target_stats['perm']['mu']))
+        self.register_buffer('perm_sigma', torch.tensor(target_stats['perm']['sigma']))
+        self.register_buffer('sw_mu', torch.tensor(target_stats['sw']['mu']))
+        self.register_buffer('sw_sigma', torch.tensor(target_stats['sw']['sigma']))
+        self.por_delta = target_stats.get('por_delta', 0.01)
+        self.sw_delta = target_stats.get('sw_delta', 1.0)
+
+    def forward(self, preds, targets, boundaries, valid_masks):
         """
-        preds: dict from model output
+        preds: dict from model output (reg_* in standardized log space)
         targets: dict with POR, PERM, SW (raw values)
         boundaries: dict with POR, PERM, SW, JOINT (0/1 masks)
+        valid_masks: dict with POR, PERM, SW (0/1 masks)
         """
         losses = {}
 
-        # Gate losses (BCE)
+        # Gate losses (BCE) - masked by valid masks
         for gate_name, bnd_name in [('gate_por', 'POR'), ('gate_perm', 'PERM'),
                                      ('gate_sw', 'SW'), ('gate_joint', 'JOINT')]:
             if gate_name in preds and bnd_name in boundaries:
-                loss = self.bce(preds[gate_name], boundaries[bnd_name])
-                # Mask invalid targets
-                bnd = boundaries[bnd_name]
-                valid = torch.ones_like(bnd)  # boundary labels are always valid
-                losses[gate_name] = (loss * valid).mean()
+                gate_logits = preds[gate_name]
+                gate_targets = boundaries[bnd_name]
 
-        # Regression losses (only on non-boundary valid samples)
-        eps = 1e-5
+                if bnd_name == 'JOINT':
+                    # Joint gate: valid if all three targets are valid
+                    if all(t in valid_masks for t in ['POR', 'PERM', 'SW']):
+                        valid = valid_masks['POR'] * valid_masks['PERM'] * valid_masks['SW']
+                    else:
+                        valid = torch.ones_like(gate_targets)
+                else:
+                    valid = valid_masks.get(bnd_name, torch.ones_like(gate_targets))
 
-        # POR regression
-        if 'reg_por' in preds and 'POR' in targets and 'POR' in boundaries:
-            mask = (boundaries['POR'] < 0.5) & torch.isfinite(targets['POR'])
+                loss = self.bce(gate_logits, gate_targets)
+                n_valid = valid.sum().clamp(min=1)
+                losses[gate_name] = (loss * valid).sum() / n_valid
+
+        if self.gate_only:
+            total = (self.w_gate * (losses.get('gate_por', torch.tensor(0.0)) +
+                                     losses.get('gate_perm', torch.tensor(0.0)) +
+                                     losses.get('gate_sw', torch.tensor(0.0))) / 3.0 +
+                     self.w_joint * losses.get('gate_joint', torch.tensor(0.0)))
+            return total, losses
+
+        # Regression losses in standardized log space
+        # POR: z = log(POR + delta), z' = (z - mu) / sigma
+        if 'reg_por' in preds and 'POR' in targets and 'POR' in boundaries and 'POR' in valid_masks:
+            mask = (boundaries['POR'] < 0.5) & (valid_masks['POR'] > 0.5)
             if mask.sum() > 0:
-                pred = preds['reg_por'][mask]
-                true = targets['POR'][mask]
-                # Metric-aligned: normalize by 0.08*(|y|+eps)
-                e = (pred - true) / (0.08 * (torch.abs(true) + eps))
-                losses['reg_por'] = self.smooth_l1(e, torch.zeros_like(e)).mean()
+                raw = torch.clamp(targets['POR'][mask], min=1e-6)
+                z = torch.log(raw + self.por_delta)
+                z_std = (z - self.por_mu) / self.por_sigma
+                pred_std = preds['reg_por'][mask]
+                losses['reg_por'] = self.smooth_l1(pred_std, z_std).mean()
 
-        # PERM regression (in log10 space)
-        if 'reg_perm' in preds and 'PERM' in targets and 'PERM' in boundaries:
-            mask = (boundaries['PERM'] < 0.5) & torch.isfinite(targets['PERM']) & (targets['PERM'] > 0)
+        # PERM: z = log10(PERM), z' = (z - mu) / sigma
+        if 'reg_perm' in preds and 'PERM' in targets and 'PERM' in boundaries and 'PERM' in valid_masks:
+            mask = (boundaries['PERM'] < 0.5) & (valid_masks['PERM'] > 0.5)
             if mask.sum() > 0:
-                pred = preds['reg_perm'][mask]
-                true_log = torch.log10(torch.clamp(targets['PERM'][mask], min=eps))
-                losses['reg_perm'] = self.smooth_l1(pred, true_log).mean()
+                raw = torch.clamp(targets['PERM'][mask], min=1e-6)
+                z = torch.log10(raw)
+                z_std = (z - self.perm_mu) / self.perm_sigma
+                pred_std = preds['reg_perm'][mask]
+                losses['reg_perm'] = self.smooth_l1(pred_std, z_std).mean()
 
-        # SW regression
-        if 'reg_sw' in preds and 'SW' in targets and 'SW' in boundaries:
-            mask = (boundaries['SW'] < 0.5) & torch.isfinite(targets['SW'])
+        # SW: z = log(SW + delta), z' = (z - mu) / sigma
+        if 'reg_sw' in preds and 'SW' in targets and 'SW' in boundaries and 'SW' in valid_masks:
+            mask = (boundaries['SW'] < 0.5) & (valid_masks['SW'] > 0.5)
             if mask.sum() > 0:
-                pred = preds['reg_sw'][mask]
-                true = targets['SW'][mask]
-                # Metric-aligned: normalize by 0.05*(|y|+eps)
-                e = (pred - true) / (0.05 * (torch.abs(true) + eps))
-                losses['reg_sw'] = self.smooth_l1(e, torch.zeros_like(e)).mean()
+                raw = torch.clamp(targets['SW'][mask], min=1e-6)
+                z = torch.log(raw + self.sw_delta)
+                z_std = (z - self.sw_mu) / self.sw_sigma
+                pred_std = preds['reg_sw'][mask]
+                losses['reg_sw'] = self.smooth_l1(pred_std, z_std).mean()
 
         # Weighted total
         total = (self.w_por * losses.get('reg_por', torch.tensor(0.0)) +

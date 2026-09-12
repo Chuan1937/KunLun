@@ -1,0 +1,38 @@
+model:
+  name: tcn
+  in_channels: 44
+  hidden_channels: 64
+  num_blocks: 7
+  kernel_size: 7
+  dropout: 0.1
+
+training:
+  window: 2048
+  stride: 512
+  batch_size: 8
+  max_epochs: 50
+  early_stopping: 8
+  lr: 2.0e-4
+  weight_decay: 1.0e-4
+  warmup_ratio: 0.05
+  gradient_clip: 1.0
+  ema_decay: 0.999
+  num_workers: 4
+  crops_per_epoch: 2500
+
+  # Curriculum: gate-only for first N epochs
+  curriculum_gate_epochs: 5
+
+  # Loss weights
+  loss_weights:
+    POR_reg: 0.30
+    PERM_reg: 0.35
+    SW_reg: 0.35
+    gate: 0.50
+    joint: 0.10
+
+  # Augmentation (applied to physical channels only)
+  aug_noise_std: 0.01
+  aug_scale_range: [0.98, 1.02]
+  aug_channel_dropout: 2
+  aug_mask_prob: 0.05
