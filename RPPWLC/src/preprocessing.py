@@ -1,0 +1,244 @@
+"""Data loading and preprocessing for NN pipeline.
+Each well is treated as a continuous 1D signal, not tabular rows."""
+import numpy as np
+import pandas as pd
+from pathlib import Path
+import yaml
+import json
+
+
+def load_config(config_path=None):
+    if config_path is None:
+        config_path = Path(__file__).parent.parent / 'configs' / 'data.yaml'
+    with open(config_path) as f:
+        return yaml.safe_load(f)['data']
+
+
+def load_well(filepath, skip_unit_row=True):
+    return pd.read_csv(filepath, skiprows=[1] if skip_unit_row else None,
+                       encoding='utf-8-sig')
+
+
+def load_all_wells(data_dir, has_targets=True):
+    """Load all wells as dict of DataFrames."""
+    data_dir = Path(data_dir)
+    wells = {}
+    for f in sorted(data_dir.glob('*.txt')):
+        df = load_well(f)
+        wells[f.stem] = df
+    return wells
+
+
+def clean_and_prepare(df, config, has_targets=True):
+    """Clean a single well and prepare input channels.
+    
+    Returns:
+        dict with keys:
+            'channels': dict of channel_name -> np.ndarray (float32)
+            'depth': np.ndarray
+            'targets': dict (if has_targets) with POR, PERM, SW
+            'boundaries': dict (if has_targets) with boundary masks
+            'logId': str
+    """
+    df = df.copy()
+    sentinels = config.get('sentinels', [-99999, -9999, -999])
+    drop_cols = config.get('drop_columns', [])
+
+    # Drop unwanted columns
+    for col in drop_cols:
+        if col in df.columns:
+            df.drop(columns=[col], inplace=True)
+
+    depth = df['DEPTH'].values.astype(np.float32)
+
+    # Replace sentinels with NaN for all feature columns
+    feature_cols = [c for c in df.columns if c not in ['DEPTH', 'POR', 'PERM', 'SW', 'logId']]
+    for col in feature_cols:
+        for s in sentinels:
+            df.loc[df[col] == s, col] = np.nan
+
+    # CNL cap
+    cnl_max = config.get('cnl_max', 60.0)
+    if 'CNL' in df.columns:
+        df.loc[df['CNL'] > cnl_max, 'CNL'] = np.nan
+
+    # BIT correction
+    if 'BIT' in df.columns:
+        bit_thresh = config.get('bit_correction_threshold', 100.0)
+        bit_div = config.get('bit_correction_divisor', 10.0)
+        bit_median = df['BIT'].dropna().median()
+        if bit_median > bit_thresh:
+            df['BIT'] = df['BIT'] / bit_div
+
+    # Build channels
+    channels = {}
+    base = config.get('base_channels', [])
+    eps = 1e-6
+    max_gap = config.get('max_interp_gap', 10)
+
+    for col in base:
+        if col in df.columns:
+            vals = df[col].values.astype(np.float32)
+            # Short gap interpolation
+            vals = _interpolate_short_gaps(vals, max_gap)
+            # Fill remaining NaN with well median
+            mask = np.isnan(vals)
+            if mask.any():
+                median = np.nanmedian(vals) if not mask.all() else 0.0
+                vals[mask] = median
+            channels[col] = vals
+            # Missing mask (before interpolation)
+            orig = df[col].values
+            miss_mask = np.zeros(len(orig), dtype=np.float32)
+            for s in sentinels:
+                miss_mask[orig == s] = 1.0
+            miss_mask[np.isnan(orig)] = 1.0
+            channels[f'{col}_mask'] = miss_mask
+
+    # Derived channels
+    if 'RT' in channels:
+        channels['log_RT'] = np.log1p(np.maximum(channels['RT'], 0)).astype(np.float32)
+    if 'RXO' in channels:
+        channels['log_RXO'] = np.log1p(np.maximum(channels['RXO'], 0)).astype(np.float32)
+    if 'RT' in channels and 'RXO' in channels:
+        channels['log_RT_RXO_ratio'] = np.log(
+            (np.maximum(channels['RT'], eps)) / (np.maximum(channels['RXO'], eps))
+        ).astype(np.float32)
+    if 'CAL' in channels and 'BIT' in channels:
+        channels['CAL_minus_BIT'] = (channels['CAL'] - channels['BIT']).astype(np.float32)
+    if 'DEN' in channels and 'CNL' in channels:
+        channels['DEN_x_CNL'] = (channels['DEN'] * channels['CNL']).astype(np.float32)
+
+    # Angular encoding
+    if 'AZIM' in df.columns:
+        azim = df['AZIM'].values.astype(np.float32)
+        azim = _interpolate_short_gaps(azim, max_gap)
+        mask = np.isnan(azim)
+        if mask.any():
+            azim[mask] = np.nanmedian(azim) if not mask.all() else 0.0
+        channels['AZIM_sin'] = np.sin(np.deg2rad(azim)).astype(np.float32)
+        channels['AZIM_cos'] = np.cos(np.deg2rad(azim)).astype(np.float32)
+    if 'DEVI' in channels:
+        channels['DEVI_sin'] = np.sin(np.deg2rad(channels['DEVI'])).astype(np.float32)
+        channels['DEVI_cos'] = np.cos(np.deg2rad(channels['DEVI'])).astype(np.float32)
+
+    # Depth features
+    depth_range = depth[-1] - depth[0] if len(depth) > 1 else 1.0
+    channels['depth_norm'] = ((depth - depth[0]) / max(depth_range, 1e-6)).astype(np.float32)
+    channels['depth_from_top'] = (depth - depth[0]).astype(np.float32)
+
+    # Well-level robust z-score for key logs
+    for col in ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RT', 'RXO', 'DEVI', 'BIT']:
+        if col in channels:
+            vals = channels[col]
+            med = np.nanmedian(vals)
+            mad = np.nanmedian(np.abs(vals - med))
+            if mad > 1e-8:
+                channels[f'{col}_wz'] = ((vals - med) / (1.4826 * mad)).astype(np.float32)
+            else:
+                channels[f'{col}_wz'] = np.zeros_like(vals, dtype=np.float32)
+
+    result = {
+        'channels': channels,
+        'depth': depth,
+    }
+
+    # Targets
+    if has_targets:
+        boundaries = config.get('boundaries', {'POR': 0.1, 'PERM': 0.01, 'SW': 99.9})
+        targets = {}
+        bnd_masks = {}
+        for tgt in ['POR', 'PERM', 'SW']:
+            if tgt in df.columns:
+                vals = df[tgt].values.astype(np.float32)
+                for s in sentinels:
+                    vals[vals == s] = np.nan
+                targets[tgt] = vals
+                bval = boundaries.get(tgt)
+                bnd_masks[tgt] = (np.abs(vals - bval) < 1e-6).astype(np.float32) if bval is not None else np.zeros(len(vals), dtype=np.float32)
+        if all(t in bnd_masks for t in ['POR', 'PERM', 'SW']):
+            bnd_masks['JOINT'] = (
+                (bnd_masks['POR'] == 1) & (bnd_masks['PERM'] == 1) & (bnd_masks['SW'] == 1)
+            ).astype(np.float32)
+        result['targets'] = targets
+        result['boundaries'] = bnd_masks
+
+    return result
+
+
+def _interpolate_short_gaps(vals, max_gap):
+    """Linear interpolation for gaps of at most max_gap consecutive NaN."""
+    result = vals.copy()
+    n = len(result)
+    i = 0
+    while i < n:
+        if np.isnan(result[i]):
+            start = i
+            while i < n and np.isnan(result[i]):
+                i += 1
+            end = i
+            gap_len = end - start
+            if gap_len <= max_gap and start > 0 and end < n:
+                # Linear interpolation
+                left = result[start - 1]
+                right = result[end]
+                for j in range(start, end):
+                    t = (j - start + 1) / (gap_len + 1)
+                    result[j] = left * (1 - t) + right * t
+        else:
+            i += 1
+    return result
+
+
+def prepare_all_wells(data_dir, config=None, has_targets=True, cache_dir=None):
+    """Load, clean, and prepare all wells.
+    
+    Returns:
+        dict of {logId: prepared_dict}
+    """
+    if config is None:
+        config = load_config()
+
+    # Check cache
+    if cache_dir:
+        cache_dir = Path(cache_dir)
+        cache_path = cache_dir / 'wells.json'
+        if cache_path.exists():
+            # Load from numpy cache
+            wells = {}
+            for npz_file in sorted(cache_dir.glob('*.npz')):
+                log_id = npz_file.stem
+                data = dict(np.load(npz_file, allow_pickle=True))
+                channels = {}
+                for k in data:
+                    if k.startswith('ch_'):
+                        channels[k[3:]] = data[k]
+                result = {'channels': channels, 'depth': data['depth']}
+                if 'targets' in data:
+                    result['targets'] = {t: data[f'tgt_{t}'] for t in ['POR', 'PERM', 'SW'] if f'tgt_{t}' in data}
+                    result['boundaries'] = {t: data[f'bnd_{t}'] for t in ['POR', 'PERM', 'SW', 'JOINT'] if f'bnd_{t}' in data}
+                wells[log_id] = result
+            return wells
+
+    raw_wells = load_all_wells(data_dir, has_targets)
+    wells = {}
+    for log_id, df in raw_wells.items():
+        wells[log_id] = clean_and_prepare(df, config, has_targets)
+        wells[log_id]['logId'] = log_id
+
+    # Cache to numpy
+    if cache_dir:
+        cache_dir = Path(cache_dir)
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        for log_id, data in wells.items():
+            save_dict = {'depth': data['depth']}
+            for k, v in data['channels'].items():
+                save_dict[f'ch_{k}'] = v
+            if 'targets' in data:
+                for t, v in data['targets'].items():
+                    save_dict[f'tgt_{t}'] = v
+                for t, v in data['boundaries'].items():
+                    save_dict[f'bnd_{t}'] = v
+            np.savez_compressed(cache_dir / f'{log_id}.npz', **save_dict)
+
+    return wells

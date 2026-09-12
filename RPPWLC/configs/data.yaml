@@ -1,0 +1,35 @@
+data:
+  train_dir: RPPWLC/train
+  test_dir: RPPWLC/test
+  sample_interval: 0.1
+
+  # Sentinels to replace with NaN
+  sentinels: [-99999, -9999, -999]
+
+  # Columns to drop
+  drop_columns: [CASE, K, U, TH, CGR]
+
+  # Input channels (in order)
+  base_channels: [GR, PE, SP, CAL, AC, DEN, CNL, RXO, RT, DEVI, BIT]
+
+  # CNL cap
+  cnl_max: 60.0
+
+  # BIT correction
+  bit_correction_threshold: 100.0
+  bit_correction_divisor: 10.0
+
+  # Short gap interpolation (max consecutive NaN)
+  max_interp_gap: 10
+
+  # Boundary values
+  boundaries:
+    POR: 0.1
+    PERM: 0.01
+    SW: 99.9
+
+  # Clip ranges
+  clip_ranges:
+    POR: [0.0, 30.0]
+    PERM: [0.001, 500.0]
+    SW: [0.0, 99.9]

@@ -1,0 +1,7 @@
+{
+  "fold": 0,
+  "best_score": 71.48419260978697,
+  "best_epoch": 34,
+  "total_epochs": 50,
+  "model": "tcn"
+}

@@ -1,0 +1,33 @@
+model:
+  name: resunet1d
+  in_channels: 38
+  base_channels: 64
+  channel_list: [64, 96, 128, 192, 256]
+  kernel_size: 7
+  dropout: 0.1
+
+training:
+  window: 2048
+  stride: 512
+  batch_size: 8
+  max_epochs: 50
+  early_stopping: 8
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  warmup_ratio: 0.05
+  gradient_clip: 1.0
+  ema_decay: 0.999
+  num_workers: 4
+  crops_per_epoch: 2500
+
+  loss_weights:
+    POR_reg: 0.30
+    PERM_reg: 0.35
+    SW_reg: 0.35
+    gate: 0.50
+    joint: 0.10
+
+  aug_noise_std: 0.01
+  aug_scale_range: [0.98, 1.02]
+  aug_channel_dropout: 2
+  aug_mask_prob: 0.05

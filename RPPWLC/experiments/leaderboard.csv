@@ -1,6 +1,0 @@
-experiment,Total_Score,model_type
-E000_constant,70.49059239398382,constant
-E001_cat_direct,51.91376321017742,E001_cat_direct
-E002_cat_gate,82.52111613750456,E002_cat_gate
-E003_xgb_gate,82.62155443429945,E003_xgb_gate
-FINAL_ENSEMBLE,78.67502331733704,ensemble
