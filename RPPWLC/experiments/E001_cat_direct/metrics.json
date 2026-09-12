@@ -1,0 +1,10 @@
+{
+  "experiment": "E001_cat_direct",
+  "metrics": {
+    "Acc_POR": 0.07211516052484512,
+    "Acc_PERM": 0.8325216770172119,
+    "Acc_SW": 0.5889157056808472,
+    "Total_Score": 51.91376321017742
+  },
+  "n_features": 267
+}

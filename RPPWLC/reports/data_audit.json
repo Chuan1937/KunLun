@@ -1,0 +1,7 @@
+{
+  "train_wells": 80,
+  "test_wells": 10,
+  "POR_boundary_ratio": 0.6735805431133728,
+  "PERM_boundary_ratio": 0.6835580542978921,
+  "SW_boundary_ratio": 0.7162531579791145
+}

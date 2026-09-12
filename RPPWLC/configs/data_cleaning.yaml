@@ -1,0 +1,40 @@
+# Data cleaning rules applied uniformly to train and test
+sentinel_values:
+  - -99999
+  - -9999
+  - -999
+
+# Features to drop (not available in test or not useful)
+drop_columns:
+  - CASE
+  - K
+  - U
+  - TH
+  - CGR
+
+# BIT unit correction: if well median > 100, divide by 10
+bit_correction:
+  enabled: true
+  threshold: 100.0
+  divisor: 10.0
+
+# CNL extreme value cap
+cnl_max: 60.0
+
+# Target boundary values (NOT sentinel - must be preserved)
+boundaries:
+  POR: 0.1
+  PERM: 0.01
+  SW: 99.9
+
+# Valid target ranges
+target_ranges:
+  POR: [0, 50]
+  PERM: [0.001, 1000]
+  SW: [0, 100]
+
+# Clip ranges for predictions
+clip_ranges:
+  POR: [0.0, 30.0]
+  PERM: [0.001, 500.0]
+  SW: [0.0, 99.9]

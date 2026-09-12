@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+catboost_info/
+cache/
+reproduction_test/
+submission_package/
+*.parquet
+*.zip
+outputs/best/result.json
+outputs/best/result.zip
+outputs/best/submission_code.zip
+outputs/best/test_predictions.parquet
+artifacts/test_predictions.parquet

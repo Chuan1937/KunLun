@@ -1,0 +1,10 @@
+{
+  "experiment": "E003_xgb_gate",
+  "metrics": {
+    "Acc_POR": 0.7753615975379944,
+    "Acc_PERM": 0.9327114224433899,
+    "Acc_SW": 0.7633087635040283,
+    "Total_Score": 82.62155443429945
+  },
+  "n_features": 267
+}
