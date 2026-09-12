@@ -1,0 +1,18 @@
+
+DEPTH：深度 (Depth)，单位：米 (m)
+DEVI：井斜角 (Deviation Angle)，单位：度 (deg)
+AZIM：方位角 (Azimuth Angle)，单位：度 (deg)
+GR：自然伽马 (Gamma Ray)
+SP：自然电位 (Spontaneous Potential)
+AC：声波时差 (Acoustic/Sonic Transit Time)
+DEN：密度 (Bulk Density)
+CNL：中子孔隙度 (Compensated Neutron Log)
+PE：光电吸收截面指数 (Photoelectric Factor)
+RXO：浅探测电阻率 (Shallow Resistivity)
+RT：深探测/真电阻率 (Deep/True Resistivity)
+CAL：井径 (Caliper)，测量井眼实际直径。
+BIT：钻头直径 (Bit Size)。
+CASE：套管直径 (Casing Size)。
+POR：孔隙度 (Porosity)，连续型变量。
+PERM：渗透率 (Permeability)，连续型变量。
+SW：含水饱和度 (Water Saturation)，连续型变量。
