@@ -33,20 +33,23 @@ class Decoder(nn.Module):
         super().__init__()
         self.up_blocks = nn.ModuleList()
         self.res_blocks = nn.ModuleList()
+        self.skip_convs = nn.ModuleList()
         rev = list(reversed(channel_list))
         for i in range(len(rev) - 1):
             self.up_blocks.append(Upsample(rev[i], rev[i + 1]))
+            self.skip_convs.append(nn.Conv1d(rev[i + 1] * 2, rev[i + 1], 1))
             self.res_blocks.append(ConvNeXtBlock(rev[i + 1], kernel_size,
                                                  dilation=1, dropout=dropout))
 
     def forward(self, x, skips):
-        for i, (up, res) in enumerate(zip(self.up_blocks, self.res_blocks)):
+        for i, (up, skip_conv, res) in enumerate(zip(self.up_blocks, self.skip_convs, self.res_blocks)):
             x = up(x)
             skip = skips[-(i + 2)]
             min_len = min(x.shape[-1], skip.shape[-1])
             x = x[..., :min_len]
             skip = skip[..., :min_len]
             x = torch.cat([x, skip], dim=1)
+            x = skip_conv(x)
             x = res(x)
         return x
 

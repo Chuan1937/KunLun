@@ -28,16 +28,18 @@ class Decoder(nn.Module):
         super().__init__()
         self.up_blocks = nn.ModuleList()
         self.res_blocks = nn.ModuleList()
+        self.skip_convs = nn.ModuleList()
         # Reverse channel list for decoder
         rev = list(reversed(channel_list))
         for i in range(len(rev) - 1):
             self.up_blocks.append(Upsample(rev[i], rev[i + 1]))
-            # After concat with skip, input is rev[i+1] * 2
+            # 1x1 conv to reduce channels after skip concat
+            self.skip_convs.append(nn.Conv1d(rev[i + 1] * 2, rev[i + 1], 1))
             self.res_blocks.append(ConvNeXtBlock(rev[i + 1], kernel_size,
                                                  dilation=1, dropout=dropout))
 
     def forward(self, x, skips):
-        for i, (up, res) in enumerate(self.up_blocks, self.res_blocks):
+        for i, (up, skip_conv, res) in enumerate(zip(self.up_blocks, self.skip_convs, self.res_blocks)):
             x = up(x)
             # Skip connection from encoder
             skip = skips[-(i + 2)]  # -2 because last skip is the bottleneck
@@ -46,6 +48,7 @@ class Decoder(nn.Module):
             x = x[..., :min_len]
             skip = skip[..., :min_len]
             x = torch.cat([x, skip], dim=1)
+            x = skip_conv(x)  # reduce channels
             x = res(x)
         return x
 

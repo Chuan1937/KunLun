@@ -1,0 +1,7 @@
+{
+  "fold": 2,
+  "best_score": 69.77139264345169,
+  "best_epoch": 0,
+  "total_epochs": 17,
+  "model": "resunet1d"
+}
