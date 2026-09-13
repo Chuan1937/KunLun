@@ -64,6 +64,11 @@ def load_model(config, device):
         valid = set(inspect.signature(TCNBiGRUModel.__init__).parameters.keys()) - {'self'}
         kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
         model = TCNBiGRUModel(**kwargs)
+    elif name == 'welllog_uformer':
+        from src.models.welllog_uformer import WellLogUFormer
+        valid = set(inspect.signature(WellLogUFormer.__init__).parameters.keys()) - {'self'}
+        kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
+        model = WellLogUFormer(**kwargs)
     else:
         raise ValueError(f"Unknown model: {name}")
 

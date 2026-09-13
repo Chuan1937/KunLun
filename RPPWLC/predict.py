@@ -76,6 +76,9 @@ def load_models(model_dir, device):
         elif name == 'tcn_bigru':
             from src.models.tcn_bigru import TCNBiGRUModel
             model = TCNBiGRUModel(**kwargs)
+        elif name == 'welllog_uformer':
+            from src.models.welllog_uformer import WellLogUFormer
+            model = WellLogUFormer(**kwargs)
         else:
             raise ValueError(f"Unknown model: {name}")
 
