@@ -1,0 +1,27 @@
+{
+  "fold": 1,
+  "best_score": 77.84846097230911,
+  "best_epoch": 18,
+  "total_epochs": 39,
+  "model": "welllog_uformer",
+  "experiment": "E205A_welllog_uformer",
+  "thresholds": {
+    "POR": 0.1,
+    "PERM": 0.3839999999999999,
+    "SW": 0.10400000000000001
+  },
+  "target_stats": {
+    "por": {
+      "mu": 2.3299994468688965,
+      "sigma": 0.550315797328949
+    },
+    "perm": {
+      "mu": -0.05877522751688957,
+      "sigma": 0.9759319424629211
+    },
+    "sw": {
+      "mu": 4.336716651916504,
+      "sigma": 0.23593375086784363
+    }
+  }
+}
