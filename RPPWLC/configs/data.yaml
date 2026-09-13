@@ -37,17 +37,17 @@ data:
 
   # Physical ranges for input clipping (outside → NaN before interpolation)
   physical_ranges:
-    GR: [0, 500]
+    GR: [0, 1000]
     PE: [0, 20]
-    SP: [-200, 200]
-    CAL: [0, 50]
-    AC: [0, 200]
-    DEN: [1.5, 3.5]
-    CNL: [-10, 60]
-    RXO: [0, 100000]
-    RT: [0, 100000]
+    SP: [-250, 250]
+    CAL: [0, 60]
+    AC: [0, 700]
+    DEN: [1.0, 3.6]
+    CNL: [-10, 100]
+    RXO: [0, 5000]
+    RT: [0, 5000]
     DEVI: [0, 90]
-    BIT: [0, 50]
+    BIT: [0, 300]
 
   # Clip ranges for final predictions
   clip_ranges:

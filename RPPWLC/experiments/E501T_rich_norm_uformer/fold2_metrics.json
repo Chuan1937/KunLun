@@ -1,14 +1,14 @@
 {
   "fold": 2,
-  "best_score": 78.5888659954071,
-  "best_epoch": 14,
-  "total_epochs": 35,
+  "best_score": 79.25327867269516,
+  "best_epoch": 40,
+  "total_epochs": 60,
   "model": "welllog_uformer",
   "experiment": "E501T_rich_norm_uformer",
   "thresholds": {
-    "POR": 0.3480000000000001,
-    "PERM": 0.44700000000000006,
-    "SW": 0.31800000000000006
+    "POR": 0.30900000000000005,
+    "PERM": 0.45100000000000007,
+    "SW": 0.264
   },
   "target_stats": {
     "por": {

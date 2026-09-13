@@ -26,7 +26,7 @@ sys.path.insert(0, str(PROJECT_ROOT / 'scripts'))
 
 warnings.filterwarnings('ignore')
 
-from src.preprocessing import load_config, load_well
+from src.preprocessing import load_config, load_well, clean_raw_df
 from src.features import build_features_for_well, get_feature_columns
 from src.metric import compute_metrics
 from gbm_honest import BOUND, VR, TARGETS, CLS, REG, clean_target, search_threshold
@@ -36,15 +36,18 @@ def build_wells(files, cfg, feat_cols=None):
     Xs, depths, lids = [], [], []
     gt = {t: [] for t in TARGETS}
     for fp in files:
-        df = load_well(fp)
+        raw = load_well(fp)
+        df = clean_raw_df(raw, cfg)
         feats, _ = build_features_for_well(df)
         drop = [c for c in cfg.get('drop_columns', []) if c in feats.columns]
         if drop:
             feats = feats.drop(columns=drop)
         if feat_cols is None:
             feat_cols = get_feature_columns(feats)
-        feats = feats.reindex(columns=feat_cols, fill_value=0.0)
-        Xs.append(np.nan_to_num(feats.values.astype(np.float32), nan=-999.0))
+        feats = feats.reindex(columns=feat_cols, fill_value=np.nan)
+        X = feats.values.astype(np.float32)
+        X[~np.isfinite(X)] = np.nan
+        Xs.append(X)
         depths.append(df['DEPTH'].values.astype(np.float64))
         lids.extend([fp.stem] * len(df))
         for t in TARGETS:

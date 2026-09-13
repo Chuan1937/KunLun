@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 import json
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 
 # Explicit multi-scale context features (mirror the engineered features that
 # made tree models strong). Kept moderate to avoid channel explosion.
@@ -117,6 +117,42 @@ def load_all_wells(data_dir, has_targets=True):
         df = load_well(f)
         wells[f.stem] = df
     return wells
+
+
+def clean_raw_df(df, config):
+    """Apply the shared cleaning pipeline to a raw well DataFrame.
+
+    sentinel -> NaN, extreme negatives -> NaN, physical-range clipping -> NaN,
+    BIT correction. Target columns are left untouched. Used by the GBM feature
+    pipeline so train and test (and the NN) share identical cleaning.
+    """
+    df = df.copy()
+    sentinels = config.get('sentinels', [-99999, -9999, -999])
+    for col in config.get('drop_columns', []):
+        if col in df.columns:
+            df.drop(columns=[col], inplace=True)
+
+    feature_cols = [c for c in df.columns
+                    if c not in ['DEPTH', 'POR', 'PERM', 'SW', 'logId']]
+    for col in feature_cols:
+        vals = df[col].values.astype(np.float64)
+        for s in sentinels:
+            vals[vals == s] = np.nan
+        vals[vals < -1e6] = np.nan
+        df[col] = vals
+
+    for col, (lo, hi) in config.get('physical_ranges', {}).items():
+        if col in df.columns:
+            vals = df[col].values.astype(np.float64)
+            mask = np.isfinite(vals) & ((vals < lo) | (vals > hi))
+            vals[mask] = np.nan
+            df[col] = vals
+
+    if 'BIT' in df.columns:
+        bit_median = df['BIT'].dropna().median()
+        if bit_median > config.get('bit_correction_threshold', 100.0):
+            df['BIT'] = df['BIT'] / config.get('bit_correction_divisor', 10.0)
+    return df
 
 
 def clean_and_prepare(df, config, has_targets=True):

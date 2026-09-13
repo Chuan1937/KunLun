@@ -1,14 +1,14 @@
 {
   "fold": 1,
-  "best_score": 77.95504391193391,
-  "best_epoch": 26,
-  "total_epochs": 47,
+  "best_score": 79.1125839948654,
+  "best_epoch": 30,
+  "total_epochs": 51,
   "model": "petroh",
   "experiment": "E501A_rich_norm_inception",
   "thresholds": {
-    "POR": 0.33100000000000007,
-    "PERM": 0.43100000000000005,
-    "SW": 0.29300000000000004
+    "POR": 0.363,
+    "PERM": 0.4570000000000001,
+    "SW": 0.28600000000000003
   },
   "target_stats": {
     "por": {

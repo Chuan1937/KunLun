@@ -24,7 +24,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT / 'scripts'))
 
-from src.preprocessing import load_config, load_well
+from src.preprocessing import load_config, load_well, clean_raw_df
 from src.features import build_features_for_well, get_feature_columns
 from src.metric import compute_metrics
 from gbm_honest import BOUND, VR, TARGETS, CLS, REG, clean_target, search_threshold
@@ -48,16 +48,20 @@ def main():
     Xs, Ys, wids = [], {t: [] for t in TARGETS}, []
     feat_cols = None
     for i, fp in enumerate(files):
-        df = load_well(fp)
+        raw = load_well(fp)
         lid = fp.stem
+        # shared cleaning BEFORE feature construction (sentinel/range/BIT)
+        df = clean_raw_df(raw, cfg)
         feats, _ = build_features_for_well(df)
         drop_cols = [c for c in cfg.get('drop_columns', []) if c in feats.columns]
         if drop_cols:
             feats = feats.drop(columns=drop_cols)
         if feat_cols is None:
             feat_cols = get_feature_columns(feats)
-        feats = feats.reindex(columns=feat_cols, fill_value=0.0)
-        Xs.append(np.nan_to_num(feats.values.astype(np.float32), nan=-999.0))
+        feats = feats.reindex(columns=feat_cols, fill_value=np.nan)
+        X = feats.values.astype(np.float32)
+        X[~np.isfinite(X)] = np.nan
+        Xs.append(X)
         for t in TARGETS:
             v = df[t].values.astype(np.float64)
             v[np.abs(v + 99999) < 1e-3] = np.nan

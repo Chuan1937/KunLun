@@ -1,0 +1,9 @@
+{
+  "experiment": "E600A_clean_gbm",
+  "Acc_POR": 0.7582774472512354,
+  "Acc_PERM": 0.8969348728391653,
+  "Acc_SW": 0.744112453602283,
+  "Total_Score": 80.18497984298774,
+  "n_features": 267,
+  "note": "honest: predicted-gate snapping"
+}
