@@ -74,6 +74,11 @@ def load_model(config, device):
         valid = set(inspect.signature(PetroHNet.__init__).parameters.keys()) - {'self'}
         kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
         model = PetroHNet(**kwargs)
+    elif name == 'time_moe':
+        from src.models.time_moe_net import PetroTimeMoE
+        valid = set(inspect.signature(PetroTimeMoE.__init__).parameters.keys()) - {'self'}
+        kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
+        model = PetroTimeMoE(**kwargs)
     else:
         raise ValueError(f"Unknown model: {name}")
 

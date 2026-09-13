@@ -1,0 +1,31 @@
+experiment: E700R_resunet_rich
+rich_features: true
+model:
+  name: resunet1d
+  in_channels: 353
+  base_channels: 64
+  channel_list: [64, 96, 128, 192]
+  kernel_size: 7
+  dropout: 0.1
+training:
+  window: 1024
+  stride: 256
+  batch_size: 8
+  max_epochs: 60
+  early_stopping: 10
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  warmup_ratio: 0.05
+  gradient_clip: 1.0
+  ema_decay: 0.999
+  num_workers: 4
+  crops_per_epoch: 3000
+  curriculum_gate_epochs: 5
+  focal_gate: true
+  focal_gamma: 2.0
+  reg_beta: 0.05
+  loss_weights: {POR_reg: 0.30, PERM_reg: 0.35, SW_reg: 0.35, gate: 0.50, joint: 0.10}
+  aug_noise_std: 0.01
+  aug_scale_range: [0.98, 1.02]
+  aug_channel_dropout: 2
+  aug_mask_prob: 0.05

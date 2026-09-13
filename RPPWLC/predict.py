@@ -82,6 +82,9 @@ def load_models(model_dir, device):
         elif name == 'petroh':
             from src.models.petroh_net import PetroHNet
             model = PetroHNet(**kwargs)
+        elif name == 'time_moe':
+            from src.models.time_moe_net import PetroTimeMoE
+            model = PetroTimeMoE(**kwargs)
         else:
             raise ValueError(f"Unknown model: {name}")
 

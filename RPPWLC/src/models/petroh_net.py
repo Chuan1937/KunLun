@@ -20,7 +20,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.models.blocks import DilatedTCNBlock
+from src.models.blocks import DilatedTCNBlock, ConvNeXtBlock
 from src.models.tcn_bigru import SEBlock
 
 
@@ -253,10 +253,17 @@ class PetroHNet(nn.Module):
                 for _ in range(num_blocks)
             ])
         elif temporal_type == 'tcn':
-            dilations = [1, 2, 4, 8, 16, 32, 64, 1][:num_blocks]
+            base = [1, 2, 4, 8, 16, 32, 64]
+            dilations = [base[i % len(base)] for i in range(num_blocks)]
             self.blocks = nn.ModuleList([
                 DilatedTCNBlock(hidden_channels, kernel_size, d, dropout)
                 for d in dilations
+            ])
+        elif temporal_type == 'convnext':
+            self.blocks = nn.ModuleList([
+                ConvNeXtBlock(hidden_channels, kernel_size=kernel_size,
+                              dropout=dropout)
+                for _ in range(num_blocks)
             ])
         else:
             raise ValueError(f'Unknown temporal_type: {temporal_type}')
