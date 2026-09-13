@@ -11,7 +11,7 @@ class MultiTaskLoss(nn.Module):
 
     def __init__(self, target_stats, w_por=0.30, w_perm=0.35, w_sw=0.35,
                  w_gate=0.50, w_joint=0.10, gate_only=False,
-                 focal_gate=False, focal_gamma=2.0):
+                 focal_gate=False, focal_gamma=2.0, reg_beta=0.5):
         super().__init__()
         self.focal_gate = focal_gate
         self.focal_gamma = focal_gamma
@@ -22,7 +22,7 @@ class MultiTaskLoss(nn.Module):
         self.w_joint = w_joint
         self.gate_only = gate_only
         self.bce = nn.BCEWithLogitsLoss(reduction='none')
-        self.smooth_l1 = nn.SmoothL1Loss(reduction='none', beta=0.5)
+        self.smooth_l1 = nn.SmoothL1Loss(reduction='none', beta=reg_beta)
 
         # Register target stats as buffers (move with model to device)
         self.register_buffer('por_mu', torch.tensor(target_stats['por']['mu']))

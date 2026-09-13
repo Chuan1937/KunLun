@@ -100,9 +100,9 @@ class EMA:
             p.data = self.backup[n]
 
 
-def get_channel_names():
+def get_channel_names(rich=False):
     """Get ordered list of input channel names (shared with preprocessing)."""
-    return get_feature_channel_names()
+    return get_feature_channel_names(rich=rich)
 
 
 def get_physical_indices(channel_names):
@@ -283,7 +283,7 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device, data_config):
     print(f"Fold {fold_idx}: {len(train_wells)} train wells, {len(val_wells)} val wells")
     print(f"{'='*60}")
 
-    channel_names = get_channel_names()
+    channel_names = get_channel_names(data_config.get('rich_features', False))
     in_channels = len(channel_names)
     cfg['model']['in_channels'] = in_channels
 
@@ -357,6 +357,7 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device, data_config):
             gate_only=gate_only,
             focal_gate=tc.get('focal_gate', False),
             focal_gamma=tc.get('focal_gamma', 2.0),
+            reg_beta=tc.get('reg_beta', 0.5),
         ).to(device)
 
         model.train()
@@ -459,6 +460,7 @@ def main():
     parser.add_argument('--config', type=str, required=True)
     parser.add_argument('--fold', type=int, default=-1, help='Fold index (-1 = all folds)')
     parser.add_argument('--seed', type=int, default=2026)
+    parser.add_argument('--rich', action='store_true', help='Use the full engineered feature set')
     args = parser.parse_args()
 
     with open(args.config) as f:
@@ -476,9 +478,12 @@ def main():
 
     # Load data config
     data_config = load_config()
+    if args.rich or config.get('rich_features'):
+        data_config['rich_features'] = True
 
     # Prepare wells (with new preprocessing)
-    cache_dir = PROJECT_ROOT / 'cache' / 'train_wells_v2'
+    cache_dir = PROJECT_ROOT / 'cache' / (
+        'train_wells_rich' if data_config.get('rich_features') else 'train_wells_v2')
     print("Loading and preparing wells...")
     wells = prepare_all_wells(PROJECT_ROOT / data_config['train_dir'],
                               config=data_config, has_targets=True,

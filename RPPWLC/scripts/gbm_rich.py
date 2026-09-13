@@ -17,6 +17,7 @@ warnings.filterwarnings('ignore')
 
 import numpy as np
 import pandas as pd
+from sklearn.metrics import roc_auc_score
 from xgboost import XGBClassifier, XGBRegressor
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -33,7 +34,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default='experiments/E400D_gbm_rich')
     ap.add_argument('--folds', default='0,1,2,3,4')
+    ap.add_argument('--target-transform', choices=['raw', 'log'], default='raw')
+    ap.add_argument('--reg-objective', choices=['mse', 'mae'], default='mse')
     args = ap.parse_args()
+    reg_params = dict(REG)
+    reg_params['objective'] = ('reg:absoluteerror' if args.reg_objective == 'mae'
+                               else 'reg:squarederror')
 
     cfg = load_config()
     tdir = PROJECT_ROOT / cfg['train_dir']
@@ -83,14 +89,19 @@ def main():
             clf.fit(X[tr], bnd[tr].astype(int))
             oof[t]['gate'][vl] = clf.predict_proba(X[vl])[:, 1]
             reg_tr = tr & (~bnd)
-            reg = XGBRegressor(**REG)
             if t == 'PERM':
-                reg.fit(X[reg_tr], np.log10(np.maximum(v[reg_tr], 1e-5)))
+                fwd = lambda z: np.log10(np.maximum(z, 1e-5))
+                inv = lambda z: 10.0 ** z
+            elif args.target_transform == 'log':
+                d = 0.01 if t == 'POR' else 1.0
+                fwd = lambda z, d=d: np.log(np.maximum(z, 0.0) + d)
+                inv = lambda z, d=d: np.exp(z) - d
             else:
-                reg.fit(X[reg_tr], v[reg_tr])
-            rv = reg.predict(X[vl])
-            if t == 'PERM':
-                rv = 10 ** rv
+                fwd = lambda z: z
+                inv = lambda z: z
+            reg = XGBRegressor(**reg_params)
+            reg.fit(X[reg_tr], fwd(v[reg_tr]))
+            rv = inv(reg.predict(X[vl]))
             oof[t]['reg'][vl] = np.clip(rv, *VR[t])
             print(f"  {t} fold{f} done in {time.time()-t0:.0f}s")
 
@@ -119,10 +130,45 @@ def main():
         per_target[t] = float(np.mean(accs))
         print(f"  {t} mean acc = {per_target[t]:.4f}")
 
+        # ---- decomposition: gate quality vs non-boundary regression ----
+        g_all = oof[t]['gate'][valid]
+        r_all = oof[t]['reg'][valid]
+        v_all = ylog[t][valid]
+        b_all = np.isclose(v_all, BOUND[t])
+        if b_all.sum() > 0 and (~b_all).sum() > 0:
+            auc = roc_auc_score(b_all.astype(int), g_all)
+            thr_all, _ = search_threshold(g_all, r_all, v_all,
+                                          np.ones(len(v_all), dtype=bool), t)
+            snap = g_all >= thr_all
+            pred = r_all.copy()
+            pred[snap] = BOUND[t]
+            eps = 1e-5
+            if t == 'POR':
+                af = lambda yt, yp: np.mean(np.maximum(0, 1 - np.abs(yp - yt) / (0.08 * (np.abs(yt) + eps))))
+            elif t == 'PERM':
+                af = lambda yt, yp: np.mean(np.maximum(0, 1 - np.abs(np.log10(np.maximum(yp, eps) / yt))))
+            else:
+                af = lambda yt, yp: np.mean(np.maximum(0, 1 - np.abs(yp - yt) / (0.05 * (np.abs(yt) + eps))))
+            rec = snap[b_all].mean()
+            prec = b_all[snap].mean() if snap.any() else 0.0
+            bnd_acc = af(v_all[b_all], pred[b_all])
+            nonb_acc = af(v_all[~b_all], pred[~b_all])
+            print(f"    bnd_frac={b_all.mean():.3f} gate_AUROC={auc:.4f} thr={thr_all:.3f} "
+                  f"snap_recall={rec:.3f} snap_prec={prec:.3f}")
+            print(f"    boundary_acc={bnd_acc:.4f} nonboundary_acc={nonb_acc:.4f} "
+                  f"overall={af(v_all, pred):.4f} | max_if_perfect_gate="
+                  f"{b_all.mean() + (1 - b_all.mean()) * nonb_acc:.4f}")
+
     total = 0.30 * per_target['POR'] + 0.35 * per_target['PERM'] + 0.35 * per_target['SW']
     print(f"\nHONEST RICH GBM Total_Score = {total*100:.4f}")
     out = PROJECT_ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out / 'oof.npz',
+                        folds=folds,
+                        **{f'{t}_gate': oof[t]['gate'] for t in TARGETS},
+                        **{f'{t}_reg': oof[t]['reg'] for t in TARGETS},
+                        **{f'{t}_y': ylog[t] for t in TARGETS})
+    print(f"Saved OOF to {out / 'oof.npz'}")
     json.dump({'experiment': args.out.split('/')[-1], 'Acc_POR': per_target['POR'],
                'Acc_PERM': per_target['PERM'], 'Acc_SW': per_target['SW'],
                'Total_Score': total * 100, 'n_features': len(feat_cols),

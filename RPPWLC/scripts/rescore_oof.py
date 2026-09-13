@@ -36,24 +36,31 @@ def main():
         torch.cuda.manual_seed_all(args.seed)
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
+    exp_dir = PROJECT_ROOT / 'experiments' / args.exp
+    fold_list = [int(x) for x in args.folds.split(',')]
+    first_ckpt = torch.load(exp_dir / f'fold{fold_list[0]}_best.pt',
+                            map_location='cpu', weights_only=False)
+    is_rich = bool(first_ckpt['config'].get('rich_features'))
+
     data_config = load_config()
-    cache_dir = PROJECT_ROOT / 'cache' / 'train_wells_v2'
+    if is_rich:
+        data_config['rich_features'] = True
+    cache_dir = PROJECT_ROOT / 'cache' / (
+        'train_wells_rich' if is_rich else 'train_wells_v2')
     wells = prepare_all_wells(PROJECT_ROOT / data_config['train_dir'],
                               config=data_config, has_targets=True,
                               cache_dir=cache_dir)
     folds_df = pd.read_csv(PROJECT_ROOT / 'folds' / 'folds.csv')
     well_fold_map = dict(zip(folds_df['logId'], folds_df['fold']))
 
-    exp_dir = PROJECT_ROOT / 'experiments' / args.exp
-    channel_names = T.get_channel_names()
-
     scores = []
-    for fold in [int(x) for x in args.folds.split(',')]:
+    for fold in fold_list:
         ckpt_path = exp_dir / f'fold{fold}_best.pt'
         ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
         cfg = ckpt['config']
         stats = ckpt['target_stats']
         thresholds = ckpt.get('thresholds', {'POR': 0.5, 'PERM': 0.5, 'SW': 0.5})
+        channel_names = ckpt.get('channel_names', T.get_channel_names(is_rich))
 
         model = T.load_model(cfg, device)
         model.load_state_dict(ckpt['model_state_dict'])

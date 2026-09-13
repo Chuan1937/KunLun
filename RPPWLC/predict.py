@@ -144,6 +144,8 @@ def main():
 
     # Load test data
     data_config = load_config()
+    if model_config.get('rich_features'):
+        data_config['rich_features'] = True
     from src.preprocessing import clean_and_prepare, load_well
 
     test_files = sorted(test_dir.glob('*.txt'))

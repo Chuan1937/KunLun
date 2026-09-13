@@ -1,0 +1,49 @@
+experiment: E500T_rich_uformer
+
+# E500T: same full engineered feature set, but a U-Net + patch Transformer
+# backbone (E205A architecture) to test whether global attention helps once the
+# tabular signal is present. Focal gate loss enabled.
+rich_features: true
+model:
+  name: welllog_uformer
+  in_channels: 353
+  stem_channels: 64
+  encoder_channels: [64, 96, 128]
+  kernel_size: 7
+  dropout: 0.05
+  blocks_per_stage: 2
+  decoder_blocks: 1
+  patch_size: 4
+  transformer_d_model: 192
+  transformer_layers: 4
+  transformer_heads: 6
+  transformer_ffn_dim: 768
+  transformer_dropout: 0.10
+  shared_channels: 96
+
+training:
+  window: 1024
+  stride: 256
+  batch_size: 8
+  max_epochs: 60
+  early_stopping: 10
+  lr: 2.0e-4
+  weight_decay: 1.0e-4
+  warmup_ratio: 0.05
+  gradient_clip: 1.0
+  ema_decay: 0.999
+  num_workers: 4
+  crops_per_epoch: 2500
+  curriculum_gate_epochs: 5
+  focal_gate: true
+  focal_gamma: 2.0
+  loss_weights:
+    POR_reg: 0.30
+    PERM_reg: 0.35
+    SW_reg: 0.35
+    gate: 0.70
+    joint: 0.15
+  aug_noise_std: 0.01
+  aug_scale_range: [0.98, 1.02]
+  aug_channel_dropout: 2
+  aug_mask_prob: 0.05

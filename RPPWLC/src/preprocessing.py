@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 import json
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 
 # Explicit multi-scale context features (mirror the engineered features that
 # made tree models strong). Kept moderate to avoid channel explosion.
@@ -15,7 +15,51 @@ ROLLING_CONTEXT_WINDOWS = [5, 21, 51]
 DERIV_CONTEXT_COLS = ['GR', 'DEN', 'CNL', 'AC', 'RT', 'RXO']
 
 
-def get_feature_channel_names():
+def _rich_feature_names():
+    """Canonical ordered names of the engineered features (prefixed ``ft_``)."""
+    from src.features import build_features_for_well, get_feature_columns
+    cols = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'AZIM', 'BIT']
+    n = 8
+    dummy = pd.DataFrame({c: np.ones(n, dtype=np.float32) for c in cols})
+    dummy['DEPTH'] = np.arange(n, dtype=np.float32)
+    feat, _ = build_features_for_well(dummy)
+    return ['ft_' + c for c in get_feature_columns(feat)]
+
+
+_RICH_STATS = None
+
+
+def _load_rich_stats():
+    """Global per-feature mean/std for the engineered features (train-only)."""
+    global _RICH_STATS
+    if _RICH_STATS is None:
+        path = Path(__file__).resolve().parent.parent / 'configs' / 'rich_feat_stats.npz'
+        if path.exists():
+            d = np.load(path, allow_pickle=True)
+            _RICH_STATS = {str(n): (float(m), float(s))
+                           for n, m, s in zip(d['names'], d['mean'], d['std'])}
+        else:
+            _RICH_STATS = {}
+    return _RICH_STATS
+
+
+def add_rich_features(df, channels):
+    """Append the full engineered feature set as standardized ``ft_*`` channels."""
+    from src.features import build_features_for_well, get_feature_columns
+    stats = _load_rich_stats()
+    feat_df, _ = build_features_for_well(df)
+    for c in get_feature_columns(feat_df):
+        name = 'ft_' + c
+        v = np.nan_to_num(feat_df[c].values.astype(np.float32),
+                          nan=0.0, posinf=0.0, neginf=0.0)
+        if name in stats:
+            mu, sigma = stats[name]
+            v = (v - mu) / max(sigma, 1e-6)
+        channels[name] = np.clip(v, -8.0, 8.0).astype(np.float32)
+    return channels
+
+
+def get_feature_channel_names(rich=False):
     """Ordered channel names produced by clean_and_prepare (single source of truth)."""
     base = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'BIT']
     derived = ['log_RT', 'log_RXO', 'log_RT_RXO_ratio', 'CAL_minus_BIT', 'DEN_x_CNL']
@@ -29,7 +73,10 @@ def get_feature_channel_names():
             context += [f'{col}_r{w}_mean', f'{col}_r{w}_std']
     for col in DERIV_CONTEXT_COLS:
         context.append(f'{col}_d1')
-    return base + derived + angular + depth + wz + masks + context
+    names = base + derived + angular + depth + wz + masks + context
+    if rich:
+        names = names + _rich_feature_names()
+    return names
 
 
 def add_context_features(channels):
@@ -189,6 +236,10 @@ def clean_and_prepare(df, config, has_targets=True):
 
     # Explicit multi-scale context features
     channels = add_context_features(channels)
+
+    # Full engineered feature set (267-d), optional for the NN hybrid
+    if config.get('rich_features', False):
+        channels = add_rich_features(df, channels)
 
     result = {
         'channels': channels,

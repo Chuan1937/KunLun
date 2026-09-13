@@ -1,0 +1,48 @@
+experiment: E500A_rich_inception
+
+# E500A: feed the full 267-d engineered feature set into the NN, then a
+# multi-scale Inception backbone + MS-TCN boundary refinement, focal gate loss.
+# This gives the network the same tabular signal the GBM exploited, while the
+# sequence backbone adds vertical continuity the GBM cannot model directly.
+rich_features: true
+model:
+  name: petroh
+  in_channels: 353
+  use_variable_transformer: false
+  hidden_channels: 128
+  temporal_type: inception
+  num_blocks: 6
+  kernel_size: 7
+  dropout: 0.1
+  use_moe: false
+  num_experts: 4
+  use_state: false
+  use_seg_refine: true
+  seg_stages: 3
+
+training:
+  window: 1024
+  stride: 256
+  batch_size: 8
+  max_epochs: 60
+  early_stopping: 10
+  lr: 2.0e-4
+  weight_decay: 1.0e-4
+  warmup_ratio: 0.05
+  gradient_clip: 1.0
+  ema_decay: 0.999
+  num_workers: 4
+  crops_per_epoch: 2500
+  curriculum_gate_epochs: 8
+  focal_gate: true
+  focal_gamma: 2.0
+  loss_weights:
+    POR_reg: 0.30
+    PERM_reg: 0.35
+    SW_reg: 0.35
+    gate: 0.70
+    joint: 0.15
+  aug_noise_std: 0.01
+  aug_scale_range: [0.98, 1.02]
+  aug_channel_dropout: 2
+  aug_mask_prob: 0.05

@@ -1,0 +1,9 @@
+{
+  "experiment": "E400E_gbm_logmae",
+  "Acc_POR": 0.7595989494688193,
+  "Acc_PERM": 0.8968626586611125,
+  "Acc_SW": 0.7458705526870663,
+  "Total_Score": 80.28363088125083,
+  "n_features": 267,
+  "note": "honest: predicted-gate snapping"
+}

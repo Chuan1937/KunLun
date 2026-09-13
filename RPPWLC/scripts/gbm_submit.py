@@ -95,17 +95,20 @@ def main():
             gate_oof[vl] = clf.predict_proba(Xtr[vl])[:, 1]
             test_gate[t] += clf.predict_proba(Xte)[:, 1] / n_folds
 
-            reg = XGBRegressor(**REG)
+            reg_params = dict(REG)
+            reg_params['objective'] = 'reg:absoluteerror'
+            reg = XGBRegressor(**reg_params)
             rtr = tr & (~bnd)
             if t == 'PERM':
-                reg.fit(Xtr[rtr], np.log10(np.maximum(v[rtr], 1e-5)))
+                fwd = lambda z: np.log10(np.maximum(z, 1e-5))
+                inv = lambda z: 10.0 ** z
             else:
-                reg.fit(Xtr[rtr], v[rtr])
-            rv = reg.predict(Xtr[vl])
-            tv = reg.predict(Xte)
-            if t == 'PERM':
-                rv = 10 ** rv
-                tv = 10 ** tv
+                d = 0.01 if t == 'POR' else 1.0
+                fwd = lambda z, d=d: np.log(np.maximum(z, 0.0) + d)
+                inv = lambda z, d=d: np.exp(z) - d
+            reg.fit(Xtr[rtr], fwd(v[rtr]))
+            rv = inv(reg.predict(Xtr[vl]))
+            tv = inv(reg.predict(Xte))
             reg_oof[vl] = np.clip(rv, *VR[t])
             test_reg[t] += np.clip(tv, *VR[t]) / n_folds
             print(f"  {t} fold{f} {time.time()-t0:.0f}s")
@@ -133,6 +136,13 @@ def main():
         pred = test_reg[t].copy()
         pred[test_gate[t] >= thresholds[t]] = BOUND[t]
         test_final[t] = np.clip(pred, *VR[t])
+
+    raw_dir = PROJECT_ROOT / args.output
+    np.savez_compressed(raw_dir.parent / 'gbm_test_raw.npz',
+                        logId=np.array(te_lids), depth=te_depth,
+                        **{f'{t}_gate': test_gate[t] for t in TARGETS},
+                        **{f'{t}_reg': test_reg[t] for t in TARGETS})
+    print(f"Saved raw GBM test predictions -> {raw_dir.parent / 'gbm_test_raw.npz'}")
 
     # Build result.json
     result_data = []
