@@ -73,6 +73,9 @@ def load_models(model_dir, device):
         elif name == 'resunet_transformer':
             from src.models.resunet_transformer import ResUNetTransformer
             model = ResUNetTransformer(**kwargs)
+        elif name == 'tcn_bigru':
+            from src.models.tcn_bigru import TCNBiGRUModel
+            model = TCNBiGRUModel(**kwargs)
         else:
             raise ValueError(f"Unknown model: {name}")
 

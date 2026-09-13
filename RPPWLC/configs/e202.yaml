@@ -1,0 +1,40 @@
+experiment: E202_tcn_bigru
+
+model:
+  name: tcn_bigru
+  in_channels: 44
+  hidden_channels: 96
+  num_blocks: 8
+  kernel_size: 7
+  dropout: 0.1
+  bigru_hidden: 128
+  bigru_stride: 4
+  fuse_channels: 128
+
+training:
+  window: 2048
+  stride: 512
+  batch_size: 8
+  max_epochs: 50
+  early_stopping: 10
+  lr: 2.0e-4
+  weight_decay: 1.0e-4
+  warmup_ratio: 0.05
+  gradient_clip: 1.0
+  ema_decay: 0.999
+  num_workers: 4
+  crops_per_epoch: 2500
+
+  curriculum_gate_epochs: 5
+
+  loss_weights:
+    POR_reg: 0.30
+    PERM_reg: 0.35
+    SW_reg: 0.35
+    gate: 0.50
+    joint: 0.10
+
+  aug_noise_std: 0.01
+  aug_scale_range: [0.98, 1.02]
+  aug_channel_dropout: 2
+  aug_mask_prob: 0.05

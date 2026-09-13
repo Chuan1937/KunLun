@@ -59,6 +59,11 @@ def load_model(config, device):
         valid = set(inspect.signature(ResUNetTransformer.__init__).parameters.keys()) - {'self'}
         kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
         model = ResUNetTransformer(**kwargs)
+    elif name == 'tcn_bigru':
+        from src.models.tcn_bigru import TCNBiGRUModel
+        valid = set(inspect.signature(TCNBiGRUModel.__init__).parameters.keys()) - {'self'}
+        kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
+        model = TCNBiGRUModel(**kwargs)
     else:
         raise ValueError(f"Unknown model: {name}")
 
@@ -261,7 +266,8 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device, data_config):
     cfg = config
     tc = cfg['training']
     model_name = cfg['model']['name']
-    exp_name = f"E200_{model_name}"
+    # Derive experiment name from config file or use model name
+    exp_name = cfg.get('experiment', f"E200_{model_name}")
     exp_dir = PROJECT_ROOT / 'experiments' / exp_name
     exp_dir.mkdir(parents=True, exist_ok=True)
 
