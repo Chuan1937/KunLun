@@ -1,0 +1,9 @@
+{
+  "experiment": "E400D_gbm_rich",
+  "Acc_POR": 0.7551375627115936,
+  "Acc_PERM": 0.8964633065018047,
+  "Acc_SW": 0.7457263689538324,
+  "Total_Score": 80.13076552229509,
+  "n_features": 267,
+  "note": "honest: predicted-gate snapping"
+}

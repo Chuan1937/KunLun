@@ -10,8 +10,11 @@ class MultiTaskLoss(nn.Module):
     """Combined loss with log-space standardized regression."""
 
     def __init__(self, target_stats, w_por=0.30, w_perm=0.35, w_sw=0.35,
-                 w_gate=0.50, w_joint=0.10, gate_only=False):
+                 w_gate=0.50, w_joint=0.10, gate_only=False,
+                 focal_gate=False, focal_gamma=2.0):
         super().__init__()
+        self.focal_gate = focal_gate
+        self.focal_gamma = focal_gamma
         self.w_por = w_por
         self.w_perm = w_perm
         self.w_sw = w_sw
@@ -57,6 +60,10 @@ class MultiTaskLoss(nn.Module):
                     valid = valid_masks.get(bnd_name, torch.ones_like(gate_targets))
 
                 loss = self.bce(gate_logits, gate_targets)
+                if self.focal_gate:
+                    prob = torch.sigmoid(gate_logits)
+                    pt = torch.where(gate_targets > 0.5, prob, 1.0 - prob)
+                    loss = loss * (1.0 - pt).clamp(min=0.0) ** self.focal_gamma
                 n_valid = valid.sum().clamp(min=1)
                 losses[gate_name] = (loss * valid).sum() / n_valid
 

@@ -38,7 +38,8 @@ def inverse_transform_preds(preds, stats):
     return result
 
 
-def optimize_thresholds(oof_preds, oof_targets, oof_boundaries, stats):
+def optimize_thresholds(oof_preds, oof_targets, oof_boundaries, stats,
+                        thr_lo=0.005, thr_hi=0.995):
     """Find optimal gate thresholds using OOF predictions.
 
     Args:
@@ -46,6 +47,8 @@ def optimize_thresholds(oof_preds, oof_targets, oof_boundaries, stats):
         oof_targets: dict with raw target values
         oof_boundaries: dict with boundary masks
         stats: target_stats for inverse transform
+        thr_lo: lowest threshold in the search grid (POR/SW gates often hit it)
+        thr_hi: highest threshold in the search grid
 
     Returns:
         dict with thresholds for POR, PERM, SW
@@ -84,7 +87,7 @@ def optimize_thresholds(oof_preds, oof_targets, oof_boundaries, stats):
         eps = 1e-5
 
         # Coarse search
-        for thresh in np.arange(0.10, 0.96, 0.01):
+        for thresh in np.arange(thr_lo, thr_hi, 0.005):
             preds = reg_preds.copy()
             bmask = gate_probs >= thresh
             preds[bmask] = boundaries[tgt]
@@ -105,8 +108,8 @@ def optimize_thresholds(oof_preds, oof_targets, oof_boundaries, stats):
                 best_thresh = thresh
 
         # Fine search
-        for thresh in np.arange(max(0.10, best_thresh - 0.03),
-                                min(0.95, best_thresh + 0.03), 0.002):
+        for thresh in np.arange(max(thr_lo, best_thresh - 0.03),
+                                min(thr_hi, best_thresh + 0.03), 0.001):
             preds = reg_preds.copy()
             bmask = gate_probs >= thresh
             preds[bmask] = boundaries[tgt]

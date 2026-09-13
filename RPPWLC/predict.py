@@ -79,6 +79,9 @@ def load_models(model_dir, device):
         elif name == 'welllog_uformer':
             from src.models.welllog_uformer import WellLogUFormer
             model = WellLogUFormer(**kwargs)
+        elif name == 'petroh':
+            from src.models.petroh_net import PetroHNet
+            model = PetroHNet(**kwargs)
         else:
             raise ValueError(f"Unknown model: {name}")
 

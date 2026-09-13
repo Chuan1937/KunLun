@@ -6,7 +6,48 @@ from pathlib import Path
 import yaml
 import json
 
-CACHE_VERSION = 2
+CACHE_VERSION = 3
+
+# Explicit multi-scale context features (mirror the engineered features that
+# made tree models strong). Kept moderate to avoid channel explosion.
+ROLLING_CONTEXT_COLS = ['GR', 'DEN', 'CNL', 'AC', 'RT', 'RXO']
+ROLLING_CONTEXT_WINDOWS = [5, 21, 51]
+DERIV_CONTEXT_COLS = ['GR', 'DEN', 'CNL', 'AC', 'RT', 'RXO']
+
+
+def get_feature_channel_names():
+    """Ordered channel names produced by clean_and_prepare (single source of truth)."""
+    base = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'BIT']
+    derived = ['log_RT', 'log_RXO', 'log_RT_RXO_ratio', 'CAL_minus_BIT', 'DEN_x_CNL']
+    angular = ['AZIM_sin', 'AZIM_cos', 'DEVI_sin', 'DEVI_cos']
+    depth = ['depth_norm', 'depth_from_top']
+    wz = [f'{c}_wz' for c in base]
+    masks = [f'{c}_mask' for c in base]
+    context = []
+    for col in ROLLING_CONTEXT_COLS:
+        for w in ROLLING_CONTEXT_WINDOWS:
+            context += [f'{col}_r{w}_mean', f'{col}_r{w}_std']
+    for col in DERIV_CONTEXT_COLS:
+        context.append(f'{col}_d1')
+    return base + derived + angular + depth + wz + masks + context
+
+
+def add_context_features(channels):
+    """Append multi-scale rolling/derivative channels (in place)."""
+    for col in ROLLING_CONTEXT_COLS:
+        if col not in channels:
+            continue
+        series = pd.Series(channels[col])
+        for w in ROLLING_CONTEXT_WINDOWS:
+            roll = series.rolling(w, center=True, min_periods=1)
+            channels[f'{col}_r{w}_mean'] = roll.mean().to_numpy(dtype=np.float32)
+            channels[f'{col}_r{w}_std'] = roll.std().fillna(0).to_numpy(dtype=np.float32)
+    for col in DERIV_CONTEXT_COLS:
+        if col not in channels:
+            continue
+        vals = channels[col]
+        channels[f'{col}_d1'] = np.diff(vals, prepend=vals[0]).astype(np.float32)
+    return channels
 
 
 def load_config(config_path=None):
@@ -145,6 +186,9 @@ def clean_and_prepare(df, config, has_targets=True):
             else:
                 wz = np.zeros_like(vals, dtype=np.float32)
             channels[f'{col}_wz'] = np.clip(wz, -wz_clip, wz_clip)
+
+    # Explicit multi-scale context features
+    channels = add_context_features(channels)
 
     result = {
         'channels': channels,

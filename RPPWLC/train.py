@@ -30,7 +30,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import yaml
-from src.preprocessing import prepare_all_wells, load_config
+from src.preprocessing import prepare_all_wells, load_config, get_feature_channel_names
 from src.dataset import WellLogDataset, collate_fn
 from src.losses import MultiTaskLoss
 from src.metric import compute_metrics
@@ -69,6 +69,11 @@ def load_model(config, device):
         valid = set(inspect.signature(WellLogUFormer.__init__).parameters.keys()) - {'self'}
         kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
         model = WellLogUFormer(**kwargs)
+    elif name == 'petroh':
+        from src.models.petroh_net import PetroHNet
+        valid = set(inspect.signature(PetroHNet.__init__).parameters.keys()) - {'self'}
+        kwargs = {k: v for k, v in all_kwargs.items() if k in valid}
+        model = PetroHNet(**kwargs)
     else:
         raise ValueError(f"Unknown model: {name}")
 
@@ -96,14 +101,8 @@ class EMA:
 
 
 def get_channel_names():
-    """Get ordered list of input channel names."""
-    base = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'BIT']
-    derived = ['log_RT', 'log_RXO', 'log_RT_RXO_ratio', 'CAL_minus_BIT', 'DEN_x_CNL']
-    angular = ['AZIM_sin', 'AZIM_cos', 'DEVI_sin', 'DEVI_cos']
-    depth = ['depth_norm', 'depth_from_top']
-    wz = [f'{c}_wz' for c in base]
-    masks = [f'{c}_mask' for c in base]
-    return base + derived + angular + depth + wz + masks
+    """Get ordered list of input channel names (shared with preprocessing)."""
+    return get_feature_channel_names()
 
 
 def get_physical_indices(channel_names):
@@ -356,6 +355,8 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device, data_config):
             w_gate=lw.get('gate', 0.50),
             w_joint=lw.get('joint', 0.10),
             gate_only=gate_only,
+            focal_gate=tc.get('focal_gate', False),
+            focal_gamma=tc.get('focal_gamma', 2.0),
         ).to(device)
 
         model.train()

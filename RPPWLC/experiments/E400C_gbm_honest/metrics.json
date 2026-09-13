@@ -1,0 +1,8 @@
+{
+  "experiment": "E400C_gbm_honest",
+  "Acc_POR": 0.7339299138345095,
+  "Acc_PERM": 0.886742788197316,
+  "Acc_SW": 0.7412983812192557,
+  "Total_Score": 78.9993383446153,
+  "note": "honest: predicted-gate snapping, no oracle boundary"
+}
