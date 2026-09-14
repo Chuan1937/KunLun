@@ -1,0 +1,21 @@
+{
+  "sw_nb_baseline": 0.17842428591631718,
+  "sw_nb_new": 0.19073217244857602,
+  "sw_nb_delta": 0.012307886532258838,
+  "total_baseline": 80.50828633704573,
+  "total_new_sw": 80.59412967355343,
+  "total_delta": 0.08584333650769338,
+  "thresholds_baseline": {
+    "POR": 0.24000000000000002,
+    "PERM": 0.395,
+    "SW": 0.15
+  },
+  "thresholds_new_sw": {
+    "POR": 0.165,
+    "PERM": 0.165,
+    "SW": 0.165
+  },
+  "per_well_positive": 52,
+  "per_well_negative": 28,
+  "per_well_mean_delta": 0.009337704951905081
+}

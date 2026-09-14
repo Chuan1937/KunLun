@@ -6,7 +6,7 @@ from tqdm import tqdm
 
 @torch.no_grad()
 def infer_well(model, well_data, channel_names, window=2048, stride=512,
-               device='cuda', use_amp=True):
+               device='cuda', use_amp=True, extra_keys=()):
     """Run sliding window inference on a full well.
     
     Args:
@@ -40,9 +40,22 @@ def infer_well(model, well_data, channel_names, window=2048, stride=512,
     accum = np.zeros(N, dtype=np.float32)
 
     # Output accumulators
-    output_keys = ['gate_por', 'gate_perm', 'gate_sw', 'gate_joint',
-                   'reg_por', 'reg_perm', 'reg_sw']
-    outputs = {k: np.zeros(N, dtype=np.float32) for k in output_keys}
+    base_keys = ['gate_por', 'gate_perm', 'gate_sw', 'gate_joint',
+                 'reg_por', 'reg_perm', 'reg_sw']
+    extra_keys = list(extra_keys)
+    outputs = {k: np.zeros(N, dtype=np.float32) for k in base_keys}
+    extra_outs = {k: None for k in extra_keys}
+
+    def _accumulate(preds, start, end, actual_len):
+        w = hann[:actual_len]
+        for k in base_keys:
+            val = preds[k][0, :actual_len].detach().cpu().float().numpy()
+            outputs[k][start:end] += val * w
+        for k in extra_keys:
+            if extra_outs[k] is None:
+                extra_outs[k] = np.zeros((preds[k].shape[1], N), dtype=np.float32)
+            val = preds[k][0, :, :actual_len].detach().cpu().float().numpy()
+            extra_outs[k][:, start:end] += val * w
 
     # Hann window for blending
     hann = np.hanning(window).astype(np.float32)
@@ -66,9 +79,7 @@ def infer_well(model, well_data, channel_names, window=2048, stride=512,
             preds = model(x_chunk)
 
         w = hann[:actual_len]
-        for k in output_keys:
-            val = preds[k][0, :actual_len].detach().cpu().float().numpy()
-            outputs[k][start:end] += val * w
+        _accumulate(preds, start, end, actual_len)
         accum[start:end] += w
         num_windows += 1
 
@@ -86,15 +97,15 @@ def infer_well(model, well_data, channel_names, window=2048, stride=512,
             preds = model(x_chunk)
 
         w = hann[:actual_len]
-        for k in output_keys:
-            val = preds[k][0, :actual_len].detach().cpu().float().numpy()
-            outputs[k][start:end] += val * w
+        _accumulate(preds, start, end, actual_len)
         accum[start:end] += w
 
     # Normalize
     accum = np.maximum(accum, 1e-8)
     for k in outputs:
         outputs[k] /= accum
+    for k, v in extra_outs.items():
+        outputs[k] = (v / accum[None, :]).astype(np.float32) if v is not None else None
 
     # Apply sigmoid to gate outputs
     for g in ['gate_por', 'gate_perm', 'gate_sw', 'gate_joint']:

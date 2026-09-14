@@ -53,7 +53,7 @@ class PetroTimeMoE(nn.Module):
     def __init__(self, in_channels=353, hidden_channels=128, patch_len=8,
                  d_model=128, num_layers=4, num_heads=4, ffn_dim=512,
                  num_experts=4, dropout=0.1, use_seg_refine=True,
-                 seg_stages=2, **kwargs):
+                 seg_stages=2, dist_bins=0, **kwargs):
         super().__init__()
         self.stem = nn.Sequential(
             nn.Conv1d(in_channels, hidden_channels, 7, padding=3),
@@ -82,6 +82,9 @@ class PetroTimeMoE(nn.Module):
         )
         self.head = PetroHead(hidden_channels, use_seg_refine=use_seg_refine,
                               seg_stages=seg_stages)
+        self.dist_bins = int(dist_bins)
+        self.dist_head = (nn.Conv1d(hidden_channels, self.dist_bins, 1)
+                          if self.dist_bins > 0 else None)
 
     def forward(self, x):
         L = x.shape[-1]
@@ -93,4 +96,7 @@ class PetroTimeMoE(nn.Module):
         up = F.interpolate(tokens, size=L, mode='linear', align_corners=False)
         h = self.up(up) + h
         h = h + self.local(h)
-        return self.head(h)
+        out = self.head(h)
+        if self.dist_head is not None:
+            out['sw_dist'] = self.dist_head(h)
+        return out
