@@ -1,0 +1,96 @@
+{
+  "experiment": "R1410_sw_A_f1",
+  "task": "multitask",
+  "aug": "on",
+  "fold": 1,
+  "seed": 2026,
+  "epochs": 60,
+  "window": 1024,
+  "crops_per_epoch": 3000,
+  "n_sw_loss_points": 161232,
+  "n_sw_val_nb": 44070,
+  "best_epoch": 18,
+  "best_val_sw_nb": 0.20342191868234935,
+  "val_sw_nb": 0.20342191868234935,
+  "train_sw_nb_subset": 0.2716422601647979,
+  "n_train_subset_wells": 16,
+  "val_sw_nb_gated_frozen_gate": 0.1700043531520444,
+  "frozen_thresholds": {
+    "POR": 0.245,
+    "PERM": 0.41500000000000004,
+    "SW": 0.15
+  },
+  "full_total_frozen_gate": 80.04614971934613,
+  "frozen_full_total_reference": 79.85671263392516,
+  "full_total_delta": 0.18943708542097681,
+  "acc": {
+    "POR": 0.7521855729582876,
+    "PERM": 0.898062058503691,
+    "SW": 0.7442402995133809
+  },
+  "per_well_mean_delta": 0.015994378429579615,
+  "per_well_positive": 9,
+  "per_well_negative": 7,
+  "checkpoints": [
+    {
+      "epoch": 0,
+      "val_sw_nb": 0.08780637583617022
+    },
+    {
+      "epoch": 2,
+      "val_sw_nb": 0.09623430010679779
+    },
+    {
+      "epoch": 4,
+      "val_sw_nb": 0.09383776200101404
+    },
+    {
+      "epoch": 6,
+      "val_sw_nb": 0.1574400051707568
+    },
+    {
+      "epoch": 8,
+      "val_sw_nb": 0.18013334140558065
+    },
+    {
+      "epoch": 10,
+      "val_sw_nb": 0.1883247774396629
+    },
+    {
+      "epoch": 12,
+      "val_sw_nb": 0.19515469874548472
+    },
+    {
+      "epoch": 14,
+      "val_sw_nb": 0.19969558511015967
+    },
+    {
+      "epoch": 16,
+      "val_sw_nb": 0.20132901001430634
+    },
+    {
+      "epoch": 18,
+      "val_sw_nb": 0.20342191868234935
+    },
+    {
+      "epoch": 20,
+      "val_sw_nb": 0.20188788178188227
+    },
+    {
+      "epoch": 22,
+      "val_sw_nb": 0.2023313082304225
+    },
+    {
+      "epoch": 24,
+      "val_sw_nb": 0.20306595811687325
+    },
+    {
+      "epoch": 26,
+      "val_sw_nb": 0.20226756119069234
+    },
+    {
+      "epoch": 28,
+      "val_sw_nb": 0.20085804666048807
+    }
+  ]
+}

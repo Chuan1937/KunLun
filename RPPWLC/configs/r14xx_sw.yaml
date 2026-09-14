@@ -1,0 +1,23 @@
+# R14xx: controlled SW continuous-regression study (fixed Time-MoE backbone)
+# Two factors: task (multitask | sw_only) x augmentation (on | off)
+# Same backbone/features/window/target transform/base loss; same seed/budget/split.
+base_config: configs/e700m.yaml
+arms:
+  A: {task: multitask, aug: on,  exp: R1410_sw_A}
+  B: {task: multitask, aug: off, exp: R1411_sw_B}
+  C: {task: sw_only,   aug: on,  exp: R1412_sw_C}
+  D: {task: sw_only,   aug: off, exp: R1413_sw_D}
+sw_only:
+  curriculum_gate_epochs: 0
+  loss_weights: {POR_reg: 0.0, PERM_reg: 0.0, SW_reg: 1.0, gate: 0.0, joint: 0.0}
+  note: regression loss only on valid & true-non-boundary SW labels; full curve context kept
+aug_off:
+  aug_noise_std: 0.0
+  aug_scale_range: [1.0, 1.0]
+  aug_channel_dropout: 0
+  aug_mask_prob: 0.0
+selection_metric: official SW score on true non-boundary valid points (ungated), same for all arms
+evaluation:
+  frozen_gate: R1300 fused (GBM+UFormer) gate, thresholds fixed from training wells
+  frozen_por_perm: R1300 fused (GBM+UFormer) predictions
+  report: [val SW non-boundary, train SW non-boundary, full total w/ frozen gate, per-well delta]
