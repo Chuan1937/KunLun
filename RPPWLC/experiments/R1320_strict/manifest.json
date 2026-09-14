@@ -1,0 +1,23 @@
+{
+  "experiment": "R1320_strict",
+  "stage": "strict nested validation, one outer fold",
+  "git_sha": "bb6b96f",
+  "outer_fold": 0,
+  "base_model": "clean GBM (retrained; internal 4-fold cross-fit)",
+  "selector": "Delta regression (method A), F1-GBM features + label-free curves",
+  "protocol": [
+    "64 outer-train wells -> internal OOF gate/reg",
+    "selector trained on internal OOF score-difference labels",
+    "baseline gate threshold chosen on internal OOF only",
+    "GBM retrained on 64 wells -> outer-eval predictions",
+    "outer labels used only for final scoring"
+  ],
+  "result": {
+    "outer_baseline_total": 81.075,
+    "outer_selector_total": 81.167,
+    "outer_delta": 0.092,
+    "outer_oracle2_total": 84.020
+  },
+  "verdict": "gain below 0.1 stop threshold; stop expanding this lever",
+  "artifacts": ["fold0_metrics.json", "report.md"]
+}

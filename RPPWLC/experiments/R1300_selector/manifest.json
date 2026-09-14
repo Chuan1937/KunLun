@@ -1,0 +1,44 @@
+{
+  "rows": 730268,
+  "wells": 80,
+  "key": "(logId, row_idx)",
+  "fuse_w_gbm": 0.65,
+  "models": {
+    "gbm": "E600A_clean_gbm",
+    "uf": "E501T_rich_norm_uformer",
+    "tm": "E700M_time_moe_rich"
+  },
+  "n_f1": 36,
+  "n_f2": 91,
+  "label_source": "frozen-model OOF (continuous predictions inverse-transformed)",
+  "alignment_checks": "logId order, depth, fold, labels asserted per model",
+  "candidate_scores": {
+    "POR": {
+      "bound": 0.6735999674204161,
+      "reg_gbm": 0.11008686840918674,
+      "reg_uf": 0.0899888989441849,
+      "reg_tm": 0.09605880784976445,
+      "reg_fus": 0.1099219594536978,
+      "oracle2": 0.7835219268741139,
+      "oracle_multi": 0.8411595751988425
+    },
+    "PERM": {
+      "bound": 0.7072843991541959,
+      "reg_gbm": 0.4140743157919251,
+      "reg_uf": 0.44132038646780813,
+      "reg_tm": 0.44803962022046545,
+      "reg_fus": 0.4197258228783773,
+      "oracle2": 0.9367677659231657,
+      "oracle_multi": 0.9575537991985267
+    },
+    "SW": {
+      "bound": 0.729462009916922,
+      "reg_gbm": 0.13867583941933295,
+      "reg_uf": 0.1400400703349054,
+      "reg_tm": 0.23636101665308126,
+      "reg_fus": 0.11541538677381656,
+      "oracle2": 0.778509782610776,
+      "oracle_multi": 0.8328456556858645
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "experiment": "R1310_selector",
+  "stage": "quick-screen (leave-one-fold-out, NOT strict nested)",
+  "git_sha": "bb6b96f",
+  "base_table": "experiments/R1300_selector/selector_base.parquet",
+  "features": ["f1", "f2"],
+  "methods": ["reg", "cls"],
+  "rows": 730268,
+  "wells": 80,
+  "key": "(logId, row_idx)",
+  "continuous_candidate": "reg_fus (GBM+UFormer, w_gbm=0.65)",
+  "baseline": "reg_fus + fused gate snapping (LOO threshold)",
+  "criterion": "final official pooled score",
+  "inference_inputs_label_free": true,
+  "labels_used_for": "selector training and evaluation only",
+  "best_config": "f1_reg",
+  "quick_screen_total": {"baseline": 80.508, "selector": 80.640, "delta": 0.132},
+  "artifacts": ["metrics.json", "selector_predictions.parquet", "per_well.csv", "switch_analysis.csv", "report.md"]
+}

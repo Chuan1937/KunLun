@@ -1,0 +1,387 @@
+{
+  "params": {
+    "max_depth": 3,
+    "learning_rate": 0.03,
+    "n_estimators": 600,
+    "min_child_weight": 20,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "reg_alpha": 0.1,
+    "reg_lambda": 10,
+    "tree_method": "hist",
+    "random_state": 2026,
+    "n_jobs": 8
+  },
+  "results": {
+    "f1_reg": {
+      "POR": {
+        "baseline": {
+          "acc": 0.7602282041925936,
+          "switch_frac": 0.737631781167248,
+          "switch_true_gain_mean": -0.8816136470012639,
+          "n_pos_switch": 20104,
+          "sum_pos_gain": 11072.127535642412,
+          "n_neg_switch": 481600,
+          "sum_neg_gain": -481599.9103039809
+        },
+        "selector": {
+          "acc": 0.7617025172019294,
+          "switch_frac": 0.2612901977477652,
+          "switch_true_gain_mean": 0.337182759020155,
+          "n_pos_switch": 117311,
+          "sum_pos_gain": 69781.4225653205,
+          "n_neg_switch": 6035,
+          "sum_neg_gain": -6034.998876006074
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.02,
+        "acc_at_best_tau_diag": 0.7617099065677625,
+        "per_well_gain_mean": 0.0013701899954882961,
+        "per_well_gain_p10": -0.0017670858098796315,
+        "per_well_gain_worst": -0.004550944514746913,
+        "n_wells_better": 59,
+        "n_wells_worse": 21
+      },
+      "PERM": {
+        "baseline": {
+          "acc": 0.8988771481153505,
+          "switch_frac": 0.7112000033173318,
+          "switch_true_gain_mean": -0.6737223326799952,
+          "n_pos_switch": 28156,
+          "sum_pos_gain": 15453.240026644731,
+          "n_neg_switch": 485020,
+          "sum_neg_gain": -362106.28674981336
+        },
+        "selector": {
+          "acc": 0.8999242123052466,
+          "switch_frac": 0.2898629250849721,
+          "switch_true_gain_mean": 0.6645893506200529,
+          "n_pos_switch": 192881,
+          "sum_pos_gain": 151278.5335426755,
+          "n_neg_switch": 15613,
+          "sum_neg_gain": -11908.830002845429
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.02,
+        "acc_at_best_tau_diag": 0.8999480686693017,
+        "per_well_gain_mean": 0.000997670636865422,
+        "per_well_gain_p10": -0.0012284868163383478,
+        "per_well_gain_worst": -0.009845204460710799,
+        "n_wells_better": 56,
+        "n_wells_worse": 24
+      },
+      "SW": {
+        "baseline": {
+          "acc": 0.7497354293494474,
+          "switch_frac": 0.8390645104670399,
+          "switch_true_gain_mean": -0.7559848315149877,
+          "n_pos_switch": 28721,
+          "sum_pos_gain": 14494.67841362751,
+          "n_neg_switch": 525779,
+          "sum_neg_gain": -473461.38545952324
+        },
+        "selector": {
+          "acc": 0.751197048387459,
+          "switch_frac": 0.16888234099041263,
+          "switch_true_gain_mean": 0.128699296463274,
+          "n_pos_switch": 43083,
+          "sum_pos_gain": 21957.354616692195,
+          "n_neg_switch": 8918,
+          "sum_neg_gain": -6230.815386065965
+        },
+        "delta_total_points": null,
+        "best_tau_diag": -0.02,
+        "acc_at_best_tau_diag": 0.7512090918577322,
+        "per_well_gain_mean": 0.0013015288836801336,
+        "per_well_gain_p10": -0.003285822561677565,
+        "per_well_gain_worst": -0.006826172243169171,
+        "n_wells_better": 51,
+        "n_wells_worse": 29
+      }
+    },
+    "f1_cls": {
+      "POR": {
+        "baseline": {
+          "acc": 0.7602282041925936,
+          "switch_frac": 0.737631781167248,
+          "switch_true_gain_mean": -0.8816136470012639,
+          "n_pos_switch": 20104,
+          "sum_pos_gain": 11072.127535642412,
+          "n_neg_switch": 481600,
+          "sum_neg_gain": -481599.9103039809
+        },
+        "selector": {
+          "acc": 0.7617000072364443,
+          "switch_frac": 0.2623115536218744,
+          "switch_true_gain_mean": 0.3358603103812408,
+          "n_pos_switch": 117634,
+          "sum_pos_gain": 70003.6064430946,
+          "n_neg_switch": 6259,
+          "sum_neg_gain": -6258.998834286995
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.05,
+        "acc_at_best_tau_diag": 0.7242769445838051,
+        "per_well_gain_mean": 0.0013256522212869333,
+        "per_well_gain_p10": -0.002381883696739295,
+        "per_well_gain_worst": -0.005518004163634571,
+        "n_wells_better": 58,
+        "n_wells_worse": 22
+      },
+      "PERM": {
+        "baseline": {
+          "acc": 0.8988771481153505,
+          "switch_frac": 0.7112000033173318,
+          "switch_true_gain_mean": -0.6737223326799952,
+          "n_pos_switch": 28156,
+          "sum_pos_gain": 15453.240026644731,
+          "n_neg_switch": 485020,
+          "sum_neg_gain": -362106.28674981336
+        },
+        "selector": {
+          "acc": 0.8997969710361912,
+          "switch_frac": 0.28870324117140517,
+          "switch_true_gain_mean": 0.666818187079858,
+          "n_pos_switch": 192402,
+          "sum_pos_gain": 151128.0708346725,
+          "n_neg_switch": 15299,
+          "sum_neg_gain": -11850.422917489639
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.05,
+        "acc_at_best_tau_diag": 0.8492191782176356,
+        "per_well_gain_mean": 0.0008382883849929037,
+        "per_well_gain_p10": -0.0013550323171843345,
+        "per_well_gain_worst": -0.011536687197841067,
+        "n_wells_better": 52,
+        "n_wells_worse": 28
+      },
+      "SW": {
+        "baseline": {
+          "acc": 0.7497354293494474,
+          "switch_frac": 0.8390645104670399,
+          "switch_true_gain_mean": -0.7559848315149877,
+          "n_pos_switch": 28721,
+          "sum_pos_gain": 14494.67841362751,
+          "n_neg_switch": 525779,
+          "sum_neg_gain": -473461.38545952324
+        },
+        "selector": {
+          "acc": 0.7511916144581735,
+          "switch_frac": 0.17196157317253513,
+          "switch_true_gain_mean": 0.12636314113880212,
+          "n_pos_switch": 43704,
+          "sum_pos_gain": 22250.208242717992,
+          "n_neg_switch": 9279,
+          "sum_neg_gain": -6527.600769663674
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.05,
+        "acc_at_best_tau_diag": 0.7045664457330106,
+        "per_well_gain_mean": 0.0012975739727572309,
+        "per_well_gain_p10": -0.003578081397432542,
+        "per_well_gain_worst": -0.009166178889184473,
+        "n_wells_better": 48,
+        "n_wells_worse": 32
+      }
+    },
+    "f2_reg": {
+      "POR": {
+        "baseline": {
+          "acc": 0.7602282041925936,
+          "switch_frac": 0.737631781167248,
+          "switch_true_gain_mean": -0.8816136470012639,
+          "n_pos_switch": 20104,
+          "sum_pos_gain": 11072.127535642412,
+          "n_neg_switch": 481600,
+          "sum_neg_gain": -481599.9103039809
+        },
+        "selector": {
+          "acc": 0.7616871979094605,
+          "switch_frac": 0.2594202457888074,
+          "switch_true_gain_mean": 0.33955418637894536,
+          "n_pos_switch": 117022,
+          "sum_pos_gain": 69641.33834591898,
+          "n_neg_switch": 5906,
+          "sum_neg_gain": -5905.998900031794
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.0,
+        "acc_at_best_tau_diag": 0.7616871979094605,
+        "per_well_gain_mean": 0.0013736892343147518,
+        "per_well_gain_p10": -0.002299353014937755,
+        "per_well_gain_worst": -0.006362988425307248,
+        "n_wells_better": 57,
+        "n_wells_worse": 23
+      },
+      "PERM": {
+        "baseline": {
+          "acc": 0.8988771481153505,
+          "switch_frac": 0.7112000033173318,
+          "switch_true_gain_mean": -0.6737223326799952,
+          "n_pos_switch": 28156,
+          "sum_pos_gain": 15453.240026644731,
+          "n_neg_switch": 485020,
+          "sum_neg_gain": -362106.28674981336
+        },
+        "selector": {
+          "acc": 0.8998091524827949,
+          "switch_frac": 0.28977169846006695,
+          "switch_true_gain_mean": 0.6644015076411292,
+          "n_pos_switch": 192674,
+          "sum_pos_gain": 151100.6885018054,
+          "n_neg_switch": 15772,
+          "sum_neg_gain": -11814.2276369038
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.0,
+        "acc_at_best_tau_diag": 0.8998091524827949,
+        "per_well_gain_mean": 0.0008538947295711668,
+        "per_well_gain_p10": -0.001683168054747164,
+        "per_well_gain_worst": -0.010223232183417252,
+        "n_wells_better": 54,
+        "n_wells_worse": 26
+      },
+      "SW": {
+        "baseline": {
+          "acc": 0.7497354293494474,
+          "switch_frac": 0.8390645104670399,
+          "switch_true_gain_mean": -0.7559848315149877,
+          "n_pos_switch": 28721,
+          "sum_pos_gain": 14494.67841362751,
+          "n_neg_switch": 525779,
+          "sum_neg_gain": -473461.38545952324
+        },
+        "selector": {
+          "acc": 0.7504882253334267,
+          "switch_frac": 0.16628268401798338,
+          "switch_true_gain_mean": 0.12644861694817688,
+          "n_pos_switch": 42408,
+          "sum_pos_gain": 21585.70921410508,
+          "n_neg_switch": 9185,
+          "sum_neg_gain": -6372.043865985181
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.0,
+        "acc_at_best_tau_diag": 0.7504882253334267,
+        "per_well_gain_mean": 0.0005903992355593912,
+        "per_well_gain_p10": -0.0037948579650711966,
+        "per_well_gain_worst": -0.009375697355287205,
+        "n_wells_better": 43,
+        "n_wells_worse": 37
+      }
+    },
+    "f2_cls": {
+      "POR": {
+        "baseline": {
+          "acc": 0.7602282041925936,
+          "switch_frac": 0.737631781167248,
+          "switch_true_gain_mean": -0.8816136470012639,
+          "n_pos_switch": 20104,
+          "sum_pos_gain": 11072.127535642412,
+          "n_neg_switch": 481600,
+          "sum_neg_gain": -481599.9103039809
+        },
+        "selector": {
+          "acc": 0.7614717354064401,
+          "switch_frac": 0.26161083991663303,
+          "switch_true_gain_mean": 0.33588733560897527,
+          "n_pos_switch": 117448,
+          "sum_pos_gain": 69912.4408032565,
+          "n_neg_switch": 6333,
+          "sum_neg_gain": -6332.998820504799
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.05,
+        "acc_at_best_tau_diag": 0.7236557341708482,
+        "per_well_gain_mean": 0.0011503942633331432,
+        "per_well_gain_p10": -0.002392095172909392,
+        "per_well_gain_worst": -0.006546193198262884,
+        "n_wells_better": 55,
+        "n_wells_worse": 25
+      },
+      "PERM": {
+        "baseline": {
+          "acc": 0.8988771481153505,
+          "switch_frac": 0.7112000033173318,
+          "switch_true_gain_mean": -0.6737223326799952,
+          "n_pos_switch": 28156,
+          "sum_pos_gain": 15453.240026644731,
+          "n_neg_switch": 485020,
+          "sum_neg_gain": -362106.28674981336
+        },
+        "selector": {
+          "acc": 0.8993930630325885,
+          "switch_frac": 0.28821117028555315,
+          "switch_true_gain_mean": 0.6665552334007582,
+          "n_pos_switch": 191928,
+          "sum_pos_gain": 150868.83241842635,
+          "n_neg_switch": 15416,
+          "sum_neg_gain": -11883.401036334082
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.05,
+        "acc_at_best_tau_diag": 0.8492433934324389,
+        "per_well_gain_mean": 0.0003810285330354088,
+        "per_well_gain_p10": -0.0028320534907387064,
+        "per_well_gain_worst": -0.018433666015602812,
+        "n_wells_better": 45,
+        "n_wells_worse": 35
+      },
+      "SW": {
+        "baseline": {
+          "acc": 0.7497354293494474,
+          "switch_frac": 0.8390645104670399,
+          "switch_true_gain_mean": -0.7559848315149877,
+          "n_pos_switch": 28721,
+          "sum_pos_gain": 14494.67841362751,
+          "n_neg_switch": 525779,
+          "sum_neg_gain": -473461.38545952324
+        },
+        "selector": {
+          "acc": 0.7504083117422307,
+          "switch_frac": 0.17221310829692754,
+          "switch_true_gain_mean": 0.12163012463135614,
+          "n_pos_switch": 43707,
+          "sum_pos_gain": 22269.386064822866,
+          "n_neg_switch": 9963,
+          "sum_neg_gain": -7113.5427550080985
+        },
+        "delta_total_points": null,
+        "best_tau_diag": 0.05,
+        "acc_at_best_tau_diag": 0.7045529941920413,
+        "per_well_gain_mean": 0.0005282519178453126,
+        "per_well_gain_p10": -0.004541331829732853,
+        "per_well_gain_worst": -0.01113068030216191,
+        "n_wells_better": 44,
+        "n_wells_worse": 36
+      }
+    }
+  },
+  "summary": {
+    "f1_reg": {
+      "baseline": 80.50828633704573,
+      "selector": 80.64031964030256,
+      "delta": 0.13203330325683282,
+      "oracle_tau": 80.64179781547905
+    },
+    "f1_cls": {
+      "baseline": 80.50828633704573,
+      "selector": 80.63560070939609,
+      "delta": 0.12731437235035514,
+      "oracle_tau": 76.11080517578677
+    },
+    "f2_reg": {
+      "baseline": 80.50828633704573,
+      "selector": 80.61102416085156,
+      "delta": 0.10273782380582475,
+      "oracle_tau": 80.61102416085156
+    },
+    "f2_cls": {
+      "baseline": 80.50828633704573,
+      "selector": 80.58720017931186,
+      "delta": 0.0789138422661324,
+      "oracle_tau": 76.09254559198226
+    }
+  }
+}

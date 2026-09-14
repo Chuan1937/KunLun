@@ -1,0 +1,35 @@
+# R13xx official-score-driven selector (boundary vs continuous)
+selector:
+  model: xgboost
+  max_depth: 3
+  learning_rate: 0.03
+  n_estimators: 600
+  min_child_weight: 20
+  subsample: 0.8
+  colsample_bytree: 0.8
+  reg_alpha: 0.1
+  reg_lambda: 10
+  tree_method: hist
+  random_state: 2026
+methods:
+  reg:  # method A: regression of Delta = s(r,y) - s(b,y), squared error
+    objective: reg:squarederror
+    threshold_tau: [ -0.05, -0.02, 0.0, 0.02, 0.05 ]
+  cls:  # method B: weighted classification c=1(Delta>0), weights |Delta|
+    objective: binary:logistic
+    weight: abs_delta
+    threshold: 0.5
+features:
+  f1: [model outputs: gate/reg per model, reg mean/std/maxdiff, dist-to-bound]
+  f2: [f1 + GR,DEN,AC,CNL,RT,RXO, masks, logRT/logRXO, CAL-BIT, rolling 1m/5m]
+candidates:
+  bound: {POR: 0.1, PERM: 0.01, SW: 99.9}
+  reg_gbm: experiments/E600A_clean_gbm
+  reg_uf: experiments/E501T_rich_norm_uformer
+  reg_tm: experiments/E700M_time_moe_rich
+  reg_fus: fusions of gbm+uf, w_gbm=0.65
+baseline: fused GBM+UFormer gate snapping (leave-one-fold-out threshold)
+notes: >
+  Criterion is the FINAL official pooled score, not gate accuracy/AUC. The
+  quick screen (leave-one-fold-out) is only a go/no-go; strict nested
+  validation retrains the base model.
