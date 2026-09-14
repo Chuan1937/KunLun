@@ -1,0 +1,18 @@
+{
+  "target": "POR",
+  "version": "V3",
+  "ckpt": "/tmp/opencode/ckpts/tabpfn-v3-regressor-v3_20260506_timeseries.ckpt",
+  "features": "context",
+  "context": 100000,
+  "folds": "0",
+  "n_features": 71,
+  "n_context_used": 100000,
+  "meta": {
+    "tabpfn_fit_s_0": 1214.2347729206085
+  },
+  "tabpfn_nb": 0.3171866338169811,
+  "tabpfn_nb_n": 43560,
+  "gbm_nb": 0.29281371877503176,
+  "gbm_nb_n": 43560,
+  "frozen_nb": 0.3146811529969335
+}

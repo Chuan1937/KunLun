@@ -1,0 +1,17 @@
+{
+  "target": "POR",
+  "version": "V3",
+  "features": "base",
+  "context": 50000,
+  "folds": "0",
+  "n_features": 29,
+  "n_context_used": 50000,
+  "meta": {
+    "tabpfn_fit_s_0": 320.21883893013
+  },
+  "tabpfn_nb": 0.15226485233891376,
+  "tabpfn_nb_n": 43560,
+  "gbm_nb": 0.2573524478366297,
+  "gbm_nb_n": 43560,
+  "frozen_nb": 0.3146811529969335
+}

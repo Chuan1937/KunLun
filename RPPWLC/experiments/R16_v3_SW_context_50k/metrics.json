@@ -1,0 +1,17 @@
+{
+  "target": "SW",
+  "version": "V3",
+  "features": "context",
+  "context": 50000,
+  "folds": "0",
+  "n_features": 71,
+  "n_context_used": 50000,
+  "meta": {
+    "tabpfn_fit_s_0": 434.6508915424347
+  },
+  "tabpfn_nb": 0.13320039835799793,
+  "tabpfn_nb_n": 37719,
+  "gbm_nb": 0.15254417794760322,
+  "gbm_nb_n": 37719,
+  "frozen_nb": 0.18305547712054177
+}

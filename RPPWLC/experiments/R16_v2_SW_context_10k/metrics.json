@@ -1,0 +1,17 @@
+{
+  "target": "SW",
+  "version": "V2_legacy",
+  "features": "context",
+  "context": 10000,
+  "folds": "0",
+  "n_features": 71,
+  "n_context_used": 10000,
+  "meta": {
+    "tabpfn_fit_s_0": 263.2790906429291
+  },
+  "tabpfn_nb": 0.1413994551825059,
+  "tabpfn_nb_n": 37719,
+  "gbm_nb": 0.1448731964550632,
+  "gbm_nb_n": 37719,
+  "frozen_nb": 0.18305547712054177
+}
