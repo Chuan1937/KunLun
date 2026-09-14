@@ -1,0 +1,15 @@
+{
+  "modelName": "RPPWLC_fusion_SWtimemoeD",
+  "components": {
+    "POR": "fused GBM+UFormer (w_gbm=0.65) + fused gate",
+    "PERM": "fused GBM+UFormer (w_gbm=0.65) + fused gate",
+    "SW": "SW-only Time-MoE (arm D, aug-off) 5-fold OOF + fused gate"
+  },
+  "oof_total": 80.594,
+  "oof_total_previous_best": 80.508,
+  "oof_delta": 0.086,
+  "oof_sw_nonboundary": {"frozen": 0.1784, "new": 0.1907},
+  "per_well_sw": {"better": 52, "worse": 28, "mean_delta": 0.0093},
+  "lb_reference_previous": 82.3,
+  "notes": "SW component swapped only; POR/PERM/gate frozen from the wnn0.35 fusion. Previous best backed up in outputs/best_e501t_gbm/."
+}
