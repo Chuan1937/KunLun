@@ -1,0 +1,26 @@
+{
+  "POR": {
+    "sigma_log": 0.29944267438149386,
+    "threshold": 0.17500000000000002,
+    "threshold_acc": 0.7583973133535036,
+    "utility_acc": 0.7115025711971847,
+    "gain": -0.046894742156318836,
+    "nonb_thr": null
+  },
+  "PERM": {
+    "sigma_log": 0.31582224768998923,
+    "threshold": 0.36,
+    "threshold_acc": 0.8970950629108132,
+    "utility_acc": 0.8955076528637069,
+    "gain": -0.0015874100471062746,
+    "nonb_thr": null
+  },
+  "SW": {
+    "sigma_log": 0.14112846048242306,
+    "threshold": 0.095,
+    "threshold_acc": 0.7441183646225914,
+    "utility_acc": 0.741448381566396,
+    "gain": -0.0026699830561953686,
+    "nonb_thr": null
+  }
+}

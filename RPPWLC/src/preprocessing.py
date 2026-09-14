@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 import json
 
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 
 # Explicit multi-scale context features (mirror the engineered features that
 # made tree models strong). Kept moderate to avoid channel explosion.

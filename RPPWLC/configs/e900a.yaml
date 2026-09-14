@@ -1,0 +1,51 @@
+experiment: E900A_official_loss
+
+# E501A: same as E500A but the 267 engineered features are globally
+# standardized (configs/rich_feat_stats.npz), and the regression loss is
+# near-L1 (reg_beta 0.05) to target the relative-error metric / reduce
+# regression-to-the-mean.
+rich_features: true
+model:
+  name: petroh
+  in_channels: 353
+  use_variable_transformer: false
+  hidden_channels: 128
+  temporal_type: inception
+  num_blocks: 6
+  kernel_size: 7
+  dropout: 0.1
+  use_moe: false
+  num_experts: 4
+  use_state: false
+  use_seg_refine: true
+  seg_stages: 2
+
+training:
+  window: 1024
+  stride: 256
+  batch_size: 8
+  max_epochs: 60
+  early_stopping: 10
+  lr: 2.0e-4
+  weight_decay: 1.0e-4
+  warmup_ratio: 0.05
+  gradient_clip: 1.0
+  ema_decay: 0.999
+  num_workers: 4
+  crops_per_epoch: 3000
+  curriculum_gate_epochs: 5
+  focal_gate: true
+  focal_gamma: 2.0
+  reg_beta: 0.05
+  reg_loss: official
+  reg_cap: 1.0
+  loss_weights:
+    POR_reg: 0.30
+    PERM_reg: 0.35
+    SW_reg: 0.35
+    gate: 0.50
+    joint: 0.10
+  aug_noise_std: 0.01
+  aug_scale_range: [0.98, 1.02]
+  aug_channel_dropout: 2
+  aug_mask_prob: 0.05

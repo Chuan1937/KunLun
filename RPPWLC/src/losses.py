@@ -11,10 +11,13 @@ class MultiTaskLoss(nn.Module):
 
     def __init__(self, target_stats, w_por=0.30, w_perm=0.35, w_sw=0.35,
                  w_gate=0.50, w_joint=0.10, gate_only=False,
-                 focal_gate=False, focal_gamma=2.0, reg_beta=0.5):
+                 focal_gate=False, focal_gamma=2.0, reg_beta=0.5,
+                 reg_loss='smooth_l1', cap=1.0):
         super().__init__()
         self.focal_gate = focal_gate
         self.focal_gamma = focal_gamma
+        self.reg_loss = reg_loss
+        self.cap = cap
         self.w_por = w_por
         self.w_perm = w_perm
         self.w_sw = w_sw
@@ -33,6 +36,42 @@ class MultiTaskLoss(nn.Module):
         self.register_buffer('sw_sigma', torch.tensor(target_stats['sw']['sigma']))
         self.por_delta = target_stats.get('por_delta', 0.01)
         self.sw_delta = target_stats.get('sw_delta', 1.0)
+
+    def _reg_loss(self, pred_std, raw, target):
+        """Regression loss. reg_loss: smooth_l1 | official | capped.
+
+        official: the competition's single-point error
+            POR/SW = |yhat - y| / (tau * (|y| + eps)),  tau = 0.08 / 0.05
+            PERM   = |log10(yhat) - log10(y)|
+        capped: smooth saturating surrogate c*(1-exp(-e/c)) (keeps gradients).
+        """
+        if target == 'PERM':
+            mu, sigma = self.perm_mu, self.perm_sigma
+            z = torch.log10(raw)
+            z_std = (z - mu) / sigma
+        elif target == 'POR':
+            mu, sigma = self.por_mu, self.por_sigma
+            z = torch.log(raw + self.por_delta)
+            z_std = (z - mu) / sigma
+        else:
+            mu, sigma = self.sw_mu, self.sw_sigma
+            z = torch.log(raw + self.sw_delta)
+            z_std = (z - mu) / sigma
+
+        if self.reg_loss == 'smooth_l1':
+            return self.smooth_l1(pred_std, z_std).mean()
+
+        z_pred = pred_std * sigma + mu
+        if target == 'PERM':
+            e = torch.abs(z_pred - z)
+        else:
+            delta = self.por_delta if target == 'POR' else self.sw_delta
+            tau = 0.08 if target == 'POR' else 0.05
+            yp = torch.exp(z_pred) - delta
+            e = torch.abs(yp - raw) / (tau * (torch.abs(raw) + 1e-5))
+        if self.reg_loss == 'official':
+            return e.mean()
+        return (self.cap * (1.0 - torch.exp(-e / self.cap))).mean()
 
     def forward(self, preds, targets, boundaries, valid_masks):
         """
@@ -74,36 +113,15 @@ class MultiTaskLoss(nn.Module):
                      self.w_joint * losses.get('gate_joint', torch.tensor(0.0)))
             return total, losses
 
-        # Regression losses in standardized log space
-        # POR: z = log(POR + delta), z' = (z - mu) / sigma
-        if 'reg_por' in preds and 'POR' in targets and 'POR' in boundaries and 'POR' in valid_masks:
-            mask = (boundaries['POR'] < 0.5) & (valid_masks['POR'] > 0.5)
+        # Regression losses (non-boundary, valid)
+        for tgt in ['POR', 'PERM', 'SW']:
+            rk = f'reg_{tgt.lower()}'
+            if rk not in preds or tgt not in targets:
+                continue
+            mask = (boundaries[tgt] < 0.5) & (valid_masks[tgt] > 0.5)
             if mask.sum() > 0:
-                raw = torch.clamp(targets['POR'][mask], min=1e-6)
-                z = torch.log(raw + self.por_delta)
-                z_std = (z - self.por_mu) / self.por_sigma
-                pred_std = preds['reg_por'][mask]
-                losses['reg_por'] = self.smooth_l1(pred_std, z_std).mean()
-
-        # PERM: z = log10(PERM), z' = (z - mu) / sigma
-        if 'reg_perm' in preds and 'PERM' in targets and 'PERM' in boundaries and 'PERM' in valid_masks:
-            mask = (boundaries['PERM'] < 0.5) & (valid_masks['PERM'] > 0.5)
-            if mask.sum() > 0:
-                raw = torch.clamp(targets['PERM'][mask], min=1e-6)
-                z = torch.log10(raw)
-                z_std = (z - self.perm_mu) / self.perm_sigma
-                pred_std = preds['reg_perm'][mask]
-                losses['reg_perm'] = self.smooth_l1(pred_std, z_std).mean()
-
-        # SW: z = log(SW + delta), z' = (z - mu) / sigma
-        if 'reg_sw' in preds and 'SW' in targets and 'SW' in boundaries and 'SW' in valid_masks:
-            mask = (boundaries['SW'] < 0.5) & (valid_masks['SW'] > 0.5)
-            if mask.sum() > 0:
-                raw = torch.clamp(targets['SW'][mask], min=1e-6)
-                z = torch.log(raw + self.sw_delta)
-                z_std = (z - self.sw_mu) / self.sw_sigma
-                pred_std = preds['reg_sw'][mask]
-                losses['reg_sw'] = self.smooth_l1(pred_std, z_std).mean()
+                raw = torch.clamp(targets[tgt][mask], min=1e-6)
+                losses[rk] = self._reg_loss(preds[rk][mask], raw, tgt)
 
         # Weighted total
         total = (self.w_por * losses.get('reg_por', torch.tensor(0.0)) +

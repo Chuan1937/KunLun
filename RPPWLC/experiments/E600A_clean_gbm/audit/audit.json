@@ -1,0 +1,91 @@
+{
+  "n_rows": 730268,
+  "n_wells": 80,
+  "POR": {
+    "missing_labels": 6573,
+    "out_of_range_labels": 0,
+    "valid_official": 723695,
+    "valid_with_prediction": 723548,
+    "valid_missing_prediction": 147,
+    "boundary_frac": 0.6736000928756627,
+    "threshold_insample": 0.17500000000000002,
+    "acc_mean": 0.7583973133535036,
+    "acc_boundary": 0.9875680890052794,
+    "acc_nonboundary": 0.28545154224879904,
+    "zero_frac": 0.1779439650168337,
+    "gate_auroc": 0.9817682409469931,
+    "gate_recall": 0.9875682729358081,
+    "gate_precision": 0.9001857140452558,
+    "cf_perfect_gate_acc": 0.7667713242989228,
+    "cf_perfect_reg_acc": 0.9262383564816308,
+    "per_fold": [
+      0.7629232870152559,
+      0.7445580250457319,
+      0.7539712563664613,
+      0.7674843504487574,
+      0.7631314998855282
+    ],
+    "per_well_macro": 0.7568117269355256,
+    "per_well_worst": 0.4922576645813618
+  },
+  "PERM": {
+    "missing_labels": 6583,
+    "out_of_range_labels": 128,
+    "valid_official": 723557,
+    "valid_with_prediction": 723473,
+    "valid_missing_prediction": 84,
+    "boundary_frac": 0.6836440337096201,
+    "threshold_insample": 0.36,
+    "acc_mean": 0.8970950629108132,
+    "acc_boundary": 0.9777708483055458,
+    "acc_nonboundary": 0.7227549991001568,
+    "zero_frac": 0.03366124236840905,
+    "gate_auroc": 0.9822635042897512,
+    "gate_recall": 0.97456520244724,
+    "gate_precision": 0.9321454401998817,
+    "cf_perfect_gate_acc": 0.9122918832048573,
+    "cf_perfect_reg_acc": 0.9645478052960604,
+    "per_fold": [
+      0.9005310566371905,
+      0.8949175462827536,
+      0.8916931527353285,
+      0.8977926089615601,
+      0.9003865888636469
+    ],
+    "per_well_macro": 0.8970015677345874,
+    "per_well_worst": 0.8191182011024081
+  },
+  "SW": {
+    "missing_labels": 6583,
+    "out_of_range_labels": 0,
+    "valid_official": 723685,
+    "valid_with_prediction": 723557,
+    "valid_missing_prediction": 128,
+    "boundary_frac": 0.716266997624237,
+    "threshold_insample": 0.095,
+    "acc_mean": 0.7441183646225914,
+    "acc_boundary": 0.9892490757808146,
+    "acc_nonboundary": 0.12530054280902028,
+    "zero_frac": 0.22113254380788244,
+    "gate_auroc": 0.9728898798934276,
+    "gate_recall": 0.9892119785435881,
+    "gate_precision": 0.8518275439231963,
+    "cf_perfect_gate_acc": 0.751818676650156,
+    "cf_perfect_reg_acc": 0.8856116949280113,
+    "per_fold": [
+      0.7620545888707356,
+      0.7307686420961174,
+      0.7406031749138267,
+      0.7409220274303949,
+      0.746653553496863
+    ],
+    "per_well_macro": 0.7434236013164371,
+    "per_well_worst": 0.576164200041389
+  },
+  "pooled_total": 80.19438936427427,
+  "per_target_pooled": {
+    "POR": 0.7583973133535036,
+    "PERM": 0.8970950629108132,
+    "SW": 0.7441183646225914
+  }
+}

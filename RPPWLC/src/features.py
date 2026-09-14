@@ -218,6 +218,42 @@ def add_missing_masks(df, base_cols=None):
     return df
 
 
+def add_physics_proxies(df):
+    """Petrophysical proxy features (log-only, no target leakage)."""
+    eps = 1e-5
+    rho_f = 1.0
+    if 'DEN' in df.columns:
+        den = df['DEN'].values.astype(np.float32)
+        for rho_ma in (2.65, 2.71, 2.87):
+            df[f'phiD_{int(rho_ma * 100)}'] = (rho_ma - den) / (rho_ma - rho_f)
+    if 'AC' in df.columns:
+        ac = df['AC'].values.astype(np.float32)
+        df['phiS'] = (ac - 182.0) / (620.0 - 182.0)
+    if 'CNL' in df.columns:
+        df['phiN'] = df['CNL'].values.astype(np.float32) / 100.0
+    if 'phiD_265' in df.columns and 'phiN' in df.columns:
+        pd_ = df['phiD_265'].values.astype(np.float32)
+        pn = df['phiN'].values.astype(np.float32)
+        df['phiD_minus_phiN'] = pd_ - pn
+        df['phiD_abs_minus_phiN'] = np.abs(pd_ - pn)
+        df['phiD_plus_phiN'] = pd_ + pn
+    if 'RT' in df.columns and 'phiD_265' in df.columns:
+        rt = np.maximum(df['RT'].values.astype(np.float32), eps)
+        phi = np.clip(df['phiD_265'].values.astype(np.float32), eps, 0.6)
+        logrt = np.log(rt)
+        logphi = np.log(phi)
+        for m in (1.5, 2.0, 2.5):
+            tag = str(m).replace('.', '')
+            df[f'archie_logRT_m{tag}'] = logrt + m * logphi
+            df[f'archie_RT_phi{tag}'] = rt * (phi ** m)
+    if 'phiD_265' in df.columns:
+        phi = np.clip(df['phiD_265'].values.astype(np.float32), 1e-3, 0.99)
+        df['kozeny'] = phi ** 3 / (1.0 - phi) ** 2
+        df['phiD2'] = phi ** 2
+        df['phiD3'] = phi ** 3
+    return df
+
+
 def build_features_for_well(df):
     """Build all features for a single well. Must be called per-well (no cross-well)."""
     df = df.copy()
@@ -230,6 +266,7 @@ def build_features_for_well(df):
     df = add_well_normalization(df)
     df = add_well_broadcast_stats(df)
     df = add_missing_masks(df)
+    df = add_physics_proxies(df)
     
     # Drop logId from features (keep separately)
     if 'logId' in df.columns:

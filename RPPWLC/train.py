@@ -363,6 +363,8 @@ def train_fold(fold_idx, config, wells_all, well_fold_map, device, data_config):
             focal_gate=tc.get('focal_gate', False),
             focal_gamma=tc.get('focal_gamma', 2.0),
             reg_beta=tc.get('reg_beta', 0.5),
+            reg_loss=tc.get('reg_loss', 'smooth_l1'),
+            cap=tc.get('reg_cap', 1.0),
         ).to(device)
 
         model.train()

@@ -1,0 +1,10 @@
+{
+  "target": "POR",
+  "features": "rich",
+  "context": 10000,
+  "folds": "0",
+  "pooled_acc": 0.7600583907535793,
+  "threshold": 0.135,
+  "nonboundary_tabicl": 0.24206864225201766,
+  "nonboundary_gbm": 0.31722389383053406
+}

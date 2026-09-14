@@ -1,14 +1,14 @@
 {
   "fold": 0,
-  "best_score": 80.4038855433464,
-  "best_epoch": 32,
-  "total_epochs": 53,
+  "best_score": 80.3526920080185,
+  "best_epoch": 36,
+  "total_epochs": 57,
   "model": "time_moe",
   "experiment": "E700M_time_moe_rich",
   "thresholds": {
-    "POR": 0.33,
-    "PERM": 0.42400000000000004,
-    "SW": 0.263
+    "POR": 0.30100000000000005,
+    "PERM": 0.41200000000000003,
+    "SW": 0.273
   },
   "target_stats": {
     "por": {
