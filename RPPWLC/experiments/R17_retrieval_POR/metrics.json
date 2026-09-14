@@ -1,0 +1,24 @@
+{
+  "fold0": {
+    "meta": {
+      "fold": 0,
+      "n_pool": 192606,
+      "n_eval": 43560,
+      "n_global_ctx": 9984,
+      "n_retrieval_ctx": 9888,
+      "retrieval_unique_wells": 64,
+      "isolation_ok": true,
+      "global_fit_s": 27.876792192459106,
+      "retrieval_fit_s": 27.528274297714233,
+      "retrieval_shuffled_fit_s": 26.315256118774414
+    },
+    "nb_scores": {
+      "global": 0.361060235661079,
+      "retrieval": 0.3449869486059189,
+      "retrieval_shuffled": 0.053224930499831964,
+      "gbm_retrieval": 0.27402104395460775,
+      "gbm_global": 0.2738012432463327
+    }
+  },
+  "frozen_nb": 0.3146811529969335
+}
