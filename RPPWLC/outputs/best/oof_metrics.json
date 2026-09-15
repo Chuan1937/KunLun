@@ -1,15 +1,16 @@
 {
-  "modelName": "RPPWLC_fusion_SWtimemoeD",
+  "modelName": "RPPWLC_tabpfnPOR_swTimeMoE",
   "components": {
-    "POR": "fused GBM+UFormer (w_gbm=0.65) + fused gate",
+    "POR": "TabPFN v2 + context features + 10k balanced context, 5-fold OOF (ungated reg)",
     "PERM": "fused GBM+UFormer (w_gbm=0.65) + fused gate",
-    "SW": "SW-only Time-MoE (arm D, aug-off) 5-fold OOF + fused gate"
+    "SW": "SW-only Time-MoE (arm D, aug-off) 5-fold OOF + fused gate",
+    "gate": "fused GBM+UFormer gate (frozen)"
   },
-  "oof_total": 80.594,
-  "oof_total_previous_best": 80.508,
-  "oof_delta": 0.086,
-  "oof_sw_nonboundary": {"frozen": 0.1784, "new": 0.1907},
-  "per_well_sw": {"better": 52, "worse": 28, "mean_delta": 0.0093},
+  "oof_total": 80.806,
+  "oof_baseline": 80.508,
+  "oof_delta": 0.298,
+  "por_gain_5fold": {"f0": 0.400, "f1": 0.058, "f2": 0.416, "f3": 0.203, "f4": 0.004, "pooled": 0.212},
+  "sw_gain": 0.086,
   "lb_reference_previous": 82.3,
-  "notes": "SW component swapped only; POR/PERM/gate frozen from the wnn0.35 fusion. Previous best backed up in outputs/best_e501t_gbm/."
+  "note": "POR gain is real and 5-fold positive (Case A: no gate masking, no boundary regression loss). Candidate validated (10 wells/95948 rows). LB transfer unknown; previous 82.3 backed up in outputs/best_e501t_gbm/."
 }
