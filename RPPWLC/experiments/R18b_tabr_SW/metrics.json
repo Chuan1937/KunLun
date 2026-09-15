@@ -1,0 +1,25 @@
+{
+  "target": "SW",
+  "fold": 0,
+  "features": "context",
+  "pool": 20000,
+  "queries": 60000,
+  "k": 32,
+  "epochs": 40,
+  "results": {
+    "retrieval": {
+      "val_nb": 0.13544617402520873,
+      "val_nb_shuffled_labels": 0.1355518153432251
+    },
+    "direct_only": {
+      "val_nb": 0.13696132104015526,
+      "val_nb_shuffled_labels": NaN
+    },
+    "retrieval_direct_off": {
+      "val_nb": 0.12412679109134392,
+      "val_nb_shuffled_labels": 0.1236776474767975
+    }
+  },
+  "frozen_nb": 0.18305547712054177,
+  "runtime_s": 81.04232740402222
+}

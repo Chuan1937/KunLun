@@ -41,7 +41,40 @@ GBM on the same context subsets: POR 0.237–0.297, SW 0.126–0.153.
    ≤ v2; the "scale keeps helping" criterion fails.
 4. No variant reaches the plan's +0.5 total (2-fold) bar.
 
-## Decision (per plan)
-**Stop the global TabPFN route.** It changes how training data is used but does not
-improve the continuous POR/SW predictions enough on this data. Move to step 2:
-cross-well local retrieval with well-isolation, plus the shuffled-label control.
+## CORRECTION (R19) — the "≈+0.005 total" claim was wrong
+
+Two errors in this report:
+1. **Arithmetic**: total points = `100 · 0.30 · nb_frac · Δs_nb`. With nb_frac≈0.31
+   and Δs_nb=0.046 the POR contribution is **≈ +0.42 points**, not +0.005 (a 100×
+   slip: the total score is out of 100).
+2. **This script never computed the full total.** `tabpfn3_regressor.py` only wrote
+   the nb scores; the "full total with frozen gate" branch was not implemented.
+
+Recomputed properly in `scripts/tabpfn_por_gain.py` (per-point, aligned by
+`(logId, row_idx)`, frozen gate + frozen threshold):
+
+| fold | POR nb ungated Δ | POR acc (frozen gate) Δ | **Δ total** | group where it lands |
+|---|---|---|---|---|
+| 0 | +0.0460 | +0.0133 | **+0.400** | nb ∧ gate-continuous |
+| 1 | +0.0018 | +0.0019 | +0.058 | nb ∧ gate-continuous |
+| 2 | +0.0427 | +0.0139 | +0.416 | nb ∧ gate-continuous |
+| 3 | +0.0227 | +0.0068 | +0.203 | nb ∧ gate-continuous |
+| 4 | +0.0026 | +0.0001 | +0.004 | nb ∧ gate-continuous |
+| pooled | — | +0.0071 | **+0.212** | — |
+
+* The gate did **not** mask the gain (nb∧gate contribution = 0) and boundary
+  points did **not** regress (bnd∧cont contribution = 0) → Case A.
+* Combined with the SW-only Time-MoE component (R14): POR +0.212, SW +0.086,
+  **both 80.508 → 80.806 (+0.298)** OOF.
+
+## Revised decision
+**Do not stop the global TabPFN POR route.** The POR improvement is real and
+positive on all 5 folds (pooled +0.212), though below +0.5 and only partially
+replicated in magnitude (fold0 +0.40 vs fold1 +0.06). SW remains clearly worse
+than the frozen GBM and is not replaced.
+
+The earlier "stop" was premature and driven by the arithmetic error above. The
+candidate `outputs/candidate_r19_por_sw/` carries both gains; LB transfer is the
+open question (the SW-only variant did not transfer).
+
+Level-1 retrieval (R17) and TabR (R18) stand as reported (no gain).

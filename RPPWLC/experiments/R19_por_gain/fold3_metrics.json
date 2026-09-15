@@ -1,0 +1,50 @@
+{
+  "fold": 3,
+  "version": "V2",
+  "context": 10000,
+  "threshold": 0.24000000000000002,
+  "n_valid_por_eval": 143633,
+  "nb_frac": 0.32094295879080714,
+  "old_total_por_acc": 0.7634366793011791,
+  "new_total_por_acc": 0.7701997113525008,
+  "por_acc_delta": 0.006763032051321671,
+  "delta_total_points": 0.20289096153964944,
+  "nb_ungated_old": 0.33223016441204517,
+  "nb_ungated_new": 0.35494924553106083,
+  "nb_ungated_delta": 0.02271908111901566,
+  "groups": {
+    "bnd_gate": {
+      "n": 96459,
+      "frac": 0.6715657265391658,
+      "sum_delta_score": 0.0,
+      "contrib_total_points": 0.0,
+      "old_acc": 0.9999998137541134,
+      "new_acc": 0.9999998137541134
+    },
+    "bnd_cont": {
+      "n": 1076,
+      "frac": 0.007491314670027083,
+      "sum_delta_score": 0.0,
+      "contrib_total_points": 0.0,
+      "old_acc": 0.0,
+      "new_acc": 0.0
+    },
+    "nb_gate": {
+      "n": 10493,
+      "frac": 0.07305424240947414,
+      "sum_delta_score": 0.0,
+      "contrib_total_points": 0.0,
+      "old_acc": 0.0,
+      "new_acc": 0.0
+    },
+    "nb_cont": {
+      "n": 35605,
+      "frac": 0.24788871638133297,
+      "sum_delta_score": 971.3945826274824,
+      "contrib_total_points": 0.20289096153964947,
+      "old_acc": 0.37061419809460067,
+      "new_acc": 0.3978967309587344
+    }
+  },
+  "per_fold_support_frac": 0.1985942147266483
+}

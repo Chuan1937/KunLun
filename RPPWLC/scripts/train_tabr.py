@@ -66,22 +66,35 @@ def candidates_for(queries, q_lids, pool, p_lids, Xs, k, rng, exclude_own_well):
     cand_idx = np.empty((len(queries), k), dtype=np.int64)
     cand_dist = np.empty((len(queries), k), dtype=np.float32)
     chunk = 4096
+    avail_cache = {}
     for i in range(0, len(queries), chunk):
         qc = queries[i:i + chunk]
         d, p = nn.kneighbors(Xs[qc])
         for r in range(len(qc)):
+            own = q_lids[i + r]
             pl = p_lids[p[r]]
             if exclude_own_well:
-                good = pl != q_lids[i + r]
-                pj = p[r][good][:k]
+                pj = p[r][pl != own][:k]
             else:
                 pj = p[r][:k]
             if len(pj) < k:
-                pad = rng.choice(len(pool), size=k - len(pj), replace=False)
-                pj = np.concatenate([pj, pad])
+                # pad ONLY with candidates from other wells (well isolation)
+                if exclude_own_well:
+                    if own not in avail_cache:
+                        avail_cache[own] = np.where(p_lids != own)[0]
+                    avail = avail_cache[own]
+                else:
+                    avail = np.arange(len(pool))
+                need = k - len(pj)
+                if len(avail) < need:
+                    raise ValueError(f"not enough isolated candidates: {len(avail)} < {need}")
+                pj = np.concatenate([pj, rng.choice(avail, size=need, replace=False)])
             cand_idx[i + r] = pj
             cand_dist[i + r] = np.linalg.norm(
                 Xs[qc[r]][None, :] - Xs[pool[pj]], axis=1).astype(np.float32)
+    if exclude_own_well:
+        assert (p_lids[cand_idx] != q_lids[:, None]).all(), \
+            "well isolation violated: a query retrieves a candidate from its own well"
     return cand_idx, cand_dist
 
 
