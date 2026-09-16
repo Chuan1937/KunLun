@@ -6,6 +6,7 @@ reproduction_test/
 submission_package/
 *.parquet
 *.zip
+!outputs/best_submission_*.zip
 outputs/best/result.json
 outputs/best/result.zip
 outputs/best/submission_code.zip
@@ -14,6 +15,5 @@ artifacts/test_predictions.parquet
 *.pt
 cache/
 
-# OOF predictions and submissions
+# OOF predictions
 *.npz
-outputs/best_submission_*.json
