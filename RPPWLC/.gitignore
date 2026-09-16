@@ -13,3 +13,7 @@ outputs/best/test_predictions.parquet
 artifacts/test_predictions.parquet
 *.pt
 cache/
+
+# OOF predictions and submissions
+*.npz
+outputs/best_submission_*.json

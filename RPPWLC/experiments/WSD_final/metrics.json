@@ -1,0 +1,31 @@
+{
+  "description": "WS-D final best configuration",
+  "baseline_R19": 80.806,
+  "baseline_original": 80.508,
+  "best_total": 80.903,
+  "gain_over_R19": 0.097,
+  "gain_over_original": 0.395,
+  "config": {
+    "POR": "TabPFN v2 ctx10k + fus gate (from R19)",
+    "PERM": "tabpfn0.7+tm0.3 + fus gate (NEW)",
+    "SW": "tm0.7+uf0.3 + fus gate (NEW)"
+  },
+  "per_target": {
+    "POR": {
+      "acc": 0.76729,
+      "pts": 23.019
+    },
+    "PERM": {
+      "acc": 0.90091,
+      "pts": 31.532,
+      "delta_over_fus": "+0.073"
+    },
+    "SW": {
+      "acc": 0.75293,
+      "pts": 26.353,
+      "delta_over_fus": "+0.109"
+    }
+  },
+  "gap_to_83": 2.097,
+  "gap_to_82_5": 1.597
+}
