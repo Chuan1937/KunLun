@@ -1,14 +1,14 @@
 {
   "fold": 0,
-  "best_score": 79.86060559749603,
+  "best_score": 80.08894115686415,
   "best_epoch": 18,
   "total_epochs": 39,
   "model": "tcn",
   "experiment": "E700C_tcn_rich",
   "thresholds": {
-    "POR": 0.3480000000000001,
-    "PERM": 0.43400000000000005,
-    "SW": 0.32400000000000007
+    "POR": 0.3420000000000001,
+    "PERM": 0.42700000000000005,
+    "SW": 0.3340000000000001
   },
   "target_stats": {
     "por": {

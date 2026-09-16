@@ -1,0 +1,10 @@
+{
+  "experiment": "aggressive_physics",
+  "Acc_POR": 0.7476684809243327,
+  "Acc_PERM": 0.8962557772996054,
+  "Acc_SW": 0.7430734372809329,
+  "Total_Score": 79.8065769380488,
+  "n_features": 374,
+  "n_archie_features": 96,
+  "note": "honest GBM + Archie SW features"
+}
