@@ -35,9 +35,10 @@ from oof_common import BOUND, TARGETS, TW, VR, build_base_frame, off_acc, search
 BASE_CURVES = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI', 'BIT']
 CTX_CURVES = ['GR', 'DEN', 'AC', 'CNL', 'RT', 'RXO']
 CTX_METRES = [0.5, 2.0, 8.0]
+CTX_METRES_EXT = [0.5, 2.0, 8.0, 16.0, 32.0, 50.0]
 
 
-def build_matrix(wells, features, target):
+def build_matrix(wells, features, target, ctx_metres=None):
     """Flat feature matrix + labels, concatenated in sorted-well order."""
     cols, blocks = None, []
     lids = []
@@ -63,9 +64,10 @@ def build_matrix(wells, features, target):
         if features == 'context':
             dt = float(np.median(np.diff(dep))) if N > 1 else 0.1
             dt = dt if np.isfinite(dt) and dt > 0 else 0.1
+            metres = ctx_metres if ctx_metres is not None else CTX_METRES
             for c in CTX_CURVES:
                 s = pd.Series(f[c])
-                for m in CTX_METRES:
+                for m in metres:
                     ww = max(3, int(round(m / dt)))
                     r = s.rolling(ww, center=True, min_periods=1)
                     f[f'{c}_r{m}m_med'] = r.median().to_numpy()

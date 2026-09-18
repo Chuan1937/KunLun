@@ -1,0 +1,14 @@
+{
+  "built_from": "outputs/baseline_82_62/result.json (A-board 82.62)",
+  "changed_targets": "POR + PERM + SW",
+  "components": {
+    "POR": "extended-context TabPFN v2 (rolling 0.5/2/8/16/32/50 m)",
+    "SW":  "0.8*TimeMoE(seed2026) + 0.2*extended-context TabPFN",
+    "PERM":"0.4*GBM + 0.6*TabPFN (log10)"
+  },
+  "gate": "GBM gate; LOO-median thr POR=0.185 SW=0.110 PERM=0.380",
+  "oof_delta_vs_true_baseline": 0.5837,
+  "oof_total": 80.7915,
+  "best_search_oof": 80.7991,
+  "estimated_lb": 83.2
+}
