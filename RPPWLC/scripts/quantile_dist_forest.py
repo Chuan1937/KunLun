@@ -116,6 +116,8 @@ def main():
 
     run_folds = [int(x) for x in args.folds.split(',')]
     results = {}
+    save = {'logId': [], 'row_idx': [], 'fold': [], 'exp_out': [], 'w_mean': [],
+            'w_median': [], 'leaf': []}
     for L in [int(x) for x in args.leaves.split(',')]:
         per_fold = []
         for f in run_folds:
@@ -173,7 +175,23 @@ def main():
             }
             per_fold.append(fold_res)
             print(f"  L={L} f{f}: " + " ".join(f"{k}={v:.4f}" for k, v in fold_res['scores'].items()), flush=True)
+            if L == int(args.leaves.split(',')[0]):
+                save['logId'].append(np.array(lids)[ev])
+                save['row_idx'].append(df['row_idx'].values[ev])
+                save['fold'].append(np.full(len(ev), f))
+                save['exp_out'].append(np.clip(exp_out, *VR[t]))
+                save['w_mean'].append(np.clip(wmean, *VR[t]))
+                save['w_median'].append(np.clip(wmed, *VR[t]))
+                save['leaf'].append(np.full(len(ev), L))
             del rf, hists, P
+        if L == int(args.leaves.split(',')[0]) and save['exp_out']:
+            np.savez_compressed(out / 'oof.npz',
+                                logId=np.concatenate(save['logId']),
+                                row_idx=np.concatenate(save['row_idx']),
+                                folds=np.concatenate(save['fold']),
+                                exp_out=np.concatenate(save['exp_out']),
+                                w_mean=np.concatenate(save['w_mean']),
+                                w_median=np.concatenate(save['w_median']))
         avg = {k: float(np.mean([fr['scores'][k] for fr in per_fold])) for k in per_fold[0]['scores']}
         results[str(L)] = {'per_fold': per_fold, 'mean': avg}
         print(f"[L={L}] MEAN " + " ".join(f"{k}={v:.4f}" for k, v in avg.items()))

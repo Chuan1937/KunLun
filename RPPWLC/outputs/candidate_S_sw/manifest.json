@@ -1,0 +1,11 @@
+{
+  "built_from": "outputs/baseline_82_62/result.json (A-board 82.62)",
+  "changed_targets": "SW",
+  "copied_byte_identical": "POR, PERM",
+  "components": {
+    "POR": "TabPFN v2 context 10k (fold-ensemble not used; single model on 10k balanced context)",
+    "SW": "SW-only Time-MoE (R1413, 5-fold ensemble)",
+    "gate": "GBM gate (same pipeline), LOO-median thresholds POR=0.185 SW=0.110"
+  },
+  "oof_delta_vs_true_baseline": 0.2289
+}
