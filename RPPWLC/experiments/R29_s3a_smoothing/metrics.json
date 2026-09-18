@@ -1,0 +1,9 @@
+{
+  "method": "per-well rolling-median smoothing of the ensemble regressor, bandwidth in metres",
+  "result_gated": {
+    "POR":  {"base": 0.7672, "0.5m": 0.7665, "1m": 0.7579, "2m": 0.7442, "5m": 0.7269, "10m": 0.7162},
+    "PERM": {"base": 0.8993, "0.5m": 0.8992, "1m": 0.8973, "2m": 0.8909, "5m": 0.8785, "10m": 0.8679},
+    "SW":   {"base": 0.7515, "0.5m": 0.7513, "1m": 0.7500, "2m": 0.7473, "5m": 0.7444, "10m": 0.7424}
+  },
+  "verdict": "smoothing hurts every target; S3a negative"
+}

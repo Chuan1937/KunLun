@@ -36,6 +36,7 @@ BASE_CURVES = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT', 'DEVI',
 CTX_CURVES = ['GR', 'DEN', 'AC', 'CNL', 'RT', 'RXO']
 CTX_METRES = [0.5, 2.0, 8.0]
 CTX_METRES_EXT = [0.5, 2.0, 8.0, 16.0, 32.0, 50.0]
+CTX_METRES_EXT2 = [0.5, 2.0, 8.0, 16.0, 32.0, 50.0, 100.0]
 
 
 def build_matrix(wells, features, target, ctx_metres=None):

@@ -25,7 +25,7 @@ sys.path.insert(0, str(PROJECT_ROOT / 'scripts'))
 warnings.filterwarnings('ignore')
 
 from oof_common import BOUND, TARGETS, TW, VR, off_acc, search_threshold, load_wells
-from tabpfn3_regressor import build_matrix, CTX_METRES_EXT
+from tabpfn3_regressor import build_matrix, CTX_METRES_EXT, CTX_METRES_EXT2
 
 
 def tfwd(t):
@@ -43,6 +43,7 @@ def main():
     ap.add_argument('--folds', default='0,1')
     ap.add_argument('--version', default='V2')
     ap.add_argument('--out', default='')
+    ap.add_argument('--long-ctx', action='store_true')
     args = ap.parse_args()
     t = args.target
     out = PROJECT_ROOT / (args.out or f'experiments/R28_s2_multiscale_{t.lower()}')
@@ -59,7 +60,8 @@ def main():
     folds = df['fold'].values
 
     wells = load_wells(rich=True)
-    X, lids, cols = build_matrix(wells, 'context', t, ctx_metres=CTX_METRES_EXT)
+    metres = CTX_METRES_EXT2 if args.long_ctx else CTX_METRES_EXT
+    X, lids, cols = build_matrix(wells, 'context', t, ctx_metres=metres)
     Xs = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
     assert len(Xs) == len(df)
     y = d[f'{t}_y'].astype(float)
@@ -113,7 +115,7 @@ def main():
     nb_ev = nb & np.isin(folds, run) & np.isfinite(new_reg)
     bt, ba = total(np.clip(d[f'{t}_reg'], *VR[t]))
     nt, na = total(new_reg)
-    res = {'target': t, 'ctx_metres': CTX_METRES_EXT, 'context': args.context,
+    res = {'target': t, 'ctx_metres': ('ext2' if args.long_ctx else 'ext'), 'context': args.context,
            'folds': args.folds, 'n_features': int(Xs.shape[1]),
            'nb_base': float(off_acc(y[nb_ev], np.clip(d[f'{t}_reg'], *VR[t])[nb_ev], t).mean()),
            'nb_new': float(off_acc(y[nb_ev], new_reg[nb_ev], t).mean()),
