@@ -56,6 +56,7 @@ def main():
     df['row_idx'] = df.groupby('logId').cumcount()
     for t in TARGETS:
         df[f'{t}_y'] = d[f'{t}_y']; df[f'{t}_gate'] = d[f'{t}_gate']
+        df[f'{t}_reg'] = np.clip(d[f'{t}_reg'], *VR[t])
         yv = df[f'{t}_y'].values
         v = np.isfinite(yv) & (yv >= VR[t][0]) & (yv <= VR[t][1])
         if t == 'PERM':
@@ -67,8 +68,12 @@ def main():
     sw = np.load(PROJECT_ROOT / 'experiments/R1413_sw_D/sw_oof.npz', allow_pickle=True)
     swd = pd.DataFrame({'logId': sw['logId'].astype(str), 'tm': sw['sw_reg'].astype(float)})
     swd['row_idx'] = swd.groupby('logId').cumcount()
+    pe = np.load(PROJECT_ROOT / 'experiments/R24_tabpfn_perm/oof.npz', allow_pickle=True)
     m = df.merge(pts[['logId', 'row_idx', 'new_reg']], on=['logId', 'row_idx'], how='left') \
           .merge(swd[['logId', 'row_idx', 'tm']], on=['logId', 'row_idx'], how='left')
+    m['perm_tp'] = pe['new_reg'][:len(m)]
+    m['perm_blend'] = np.exp(0.5 * (np.log(np.maximum(m['PERM_reg'].values, 1e-5)) +
+                                     np.log(np.maximum(m['perm_tp'].values, 1e-5))))
     folds = m['fold'].values
 
     def loo_med(gate, reg, y, valid, t):
@@ -82,8 +87,13 @@ def main():
                       m['POR_y'].values, m['POR_valid'].values, 'POR')
     thr_sw = loo_med(m['SW_gate'].values, np.clip(m['tm'].values, *VR['SW']),
                      m['SW_y'].values, m['SW_valid'].values, 'SW')
-    print(f"LOO-median thresholds: POR={thr_por:.3f} SW={thr_sw:.3f}")
+    thr_perm = loo_med(m['PERM_gate'].values, np.clip(m['perm_blend'].values, *VR['PERM']),
+                       m['PERM_y'].values, m['PERM_valid'].values, 'PERM')
+    print(f"LOO-median thresholds: POR={thr_por:.3f} SW={thr_sw:.3f} PERM={thr_perm:.3f}")
 
+    ptp = np.load(PROJECT_ROOT / 'experiments/R24_tabpfn_perm/perm_test.npz', allow_pickle=True)
+    assert (ptp['logId'] == lids).all() and np.allclose(ptp['depth'], deps), "perm_test misaligned"
+    perm_tp = np.clip(ptp['perm'].astype(float), *VR['PERM'])
     por_final = np.where(gr['POR_gate'] >= thr_por, BOUND['POR'], por_new)
     sw_final = np.where(gr['SW_gate'] >= thr_sw, BOUND['SW'], sw_new)
 
@@ -108,9 +118,13 @@ def main():
         assert (perm > 0).all()
         print(f"wrote {o} (+zip)")
 
+    basePERM = np.where(basePERM <= 0, 1e-5, basePERM)
+    perm_new = np.exp(0.5 * (np.log(basePERM) + np.log(np.maximum(perm_tp, 1e-5))))
+    perm_final = np.where(gr['PERM_gate'] >= thr_perm, BOUND['PERM'], perm_new)
     write('candidate_P_por', por_final, baseSW, basePERM)
     write('candidate_S_sw', basePOR, sw_final, basePERM)
     write('candidate_PS_both', por_final, sw_final, basePERM)
+    write('candidate_PSK_all', por_final, sw_final, perm_final)
     print("done")
 
 

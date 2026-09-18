@@ -1,0 +1,15 @@
+{
+  "built_from": "outputs/baseline_82_62/result.json (A-board 82.62)",
+  "changed_targets": "POR + PERM + SW",
+  "components": {
+    "POR": "TabPFN v2 context 10k",
+    "PERM": "log-mean(baseline GBM PERM, TabPFN v2 context 10k PERM)",
+    "SW": "SW-only Time-MoE (R1413)"
+  },
+  "gate": "GBM gate (same pipeline); LOO-median thresholds POR=0.185 PERM=0.380 SW=0.110",
+  "oof_delta_vs_true_baseline": 0.5197,
+  "oof_total": 80.7275,
+  "baseline_oof_total": 80.2078,
+  "online_offset": 2.41,
+  "estimated_lb": 83.14
+}

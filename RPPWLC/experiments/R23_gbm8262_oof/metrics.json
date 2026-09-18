@@ -1,12 +1,44 @@
 {
   "pipeline": "pure GBM (gbm_submit.py logic), 284 rich features, gate+MAE-reg, 5-fold well CV",
-  "online_reference": {"A_board": 82.62, "file": "outputs/baseline_82_62/result.json"},
+  "online_reference": {
+    "A_board": 82.62,
+    "file": "outputs/baseline_82_62/result.json"
+  },
   "oof_baseline_total": 80.2078,
-  "oof_baseline_acc": {"POR": 0.7589, "PERM": 0.8969, "SW": 0.7442},
+  "oof_baseline_acc": {
+    "POR": 0.7589,
+    "PERM": 0.8969,
+    "SW": 0.7442
+  },
   "component_deltas": {
-    "POR_tabpfn_v2_context_10k": {"oof_total": 80.4201, "delta": 0.2123, "POR_acc": 0.7660},
-    "SW_time_moe_R1413": {"oof_total": 80.4368, "delta": 0.2289, "SW_acc": 0.7507},
-    "both": {"oof_total": 80.6491, "delta": 0.4412}
+    "POR_tabpfn_v2_context_10k": {
+      "oof_total": 80.4201,
+      "delta": 0.2123,
+      "POR_acc": 0.766
+    },
+    "SW_time_moe_R1413": {
+      "oof_total": 80.4368,
+      "delta": 0.2289,
+      "SW_acc": 0.7507
+    },
+    "both": {
+      "oof_total": 80.6491,
+      "delta": 0.4412
+    },
+    "PERM_tabpfn_v2_context_10k": {
+      "oof_total": 80.2566,
+      "delta": 0.0488,
+      "PERM_acc": 0.8983
+    },
+    "PERM_blend_base_tabpfn": {
+      "oof_total": 80.2863,
+      "delta": 0.0784,
+      "PERM_acc": 0.8992
+    },
+    "POR+SW+PERM_blend": {
+      "oof_total": 80.7275,
+      "delta": 0.5197
+    }
   },
   "note": "Measured against the TRUE 82.62 pipeline (not the diffusion/fusion baseline). OOF->LB offset for this pipeline is 82.62-80.2078=+2.41."
 }
