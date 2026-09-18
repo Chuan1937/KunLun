@@ -1,0 +1,11 @@
+{
+  "sweep": "TabPFN v2 POR/SW, 5-fold delta_total vs true baseline (except noted)",
+  "POR": {"ctx_metres": {"8m": 0.2123, "50m": 0.2483, "100m": 0.2683, "200m": 0.1443},
+           "note": "optimum ~100m; 200m over-smooths"},
+  "SW":  {"ctx_metres": {"8m": 0.086_ish, "50m": 0.1187, "100m": 0.1817, "200m": 0.1477},
+           "note": "optimum ~100m"},
+  "context_size": {"10k_100m_folds01_mean": 0.45, "20k_100m_folds01_mean": 0.18,
+                    "note": "larger context (20k) is WORSE; keep 10k. Partial-fold runs of s2_multiscale use a reduced threshold-fit set, so use per-fold recomputation for 2-fold screens."},
+  "smoothing_S3a": "negative (R29)",
+  "best_component_oof_delta": 0.6068
+}
