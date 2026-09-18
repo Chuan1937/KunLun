@@ -1,0 +1,9 @@
+{
+  "pipeline": "2000-tree XGB reg (MAE) on 284 rich features, 5-fold OOF, same gate",
+  "results_vs_true_baseline": {
+    "POR": {"base_gated": 0.7589, "gbm2000_gated": 0.7587, "note": "no gain"},
+    "SW":  {"base_gated": 0.7442, "gbm2000_gated": 0.7443, "tm_gated": 0.7507, "note": "no gain over base; TimeMoE still best"},
+    "PERM":{"base_gated": 0.8969, "gbm2000_gated": 0.8970, "blend_gated": 0.8993, "note": "best PERM blend uses base+TabPFN, 2000-tree adds nothing"}
+  },
+  "verdict": "2000-tree does not help any target; component set saturated"
+}
