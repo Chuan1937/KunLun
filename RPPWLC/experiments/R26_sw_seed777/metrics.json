@@ -1,0 +1,6 @@
+{
+  "arm": "SW-only TimeMoE, aug off, seed 777, 5-fold",
+  "sw_nb": {"seed2026": 0.1907, "seed777": 0.1918, "seed_mean": 0.1925},
+  "sw_gated": {"seed2026": 0.7507, "seed777": 0.7508, "seed_mean": 0.7509, "baseline": 0.7442},
+  "verdict": "seed ensemble adds +0.0002 gated (negligible); SW component saturated"
+}

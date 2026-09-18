@@ -33,6 +33,7 @@ def main():
     ap.add_argument('--exp', default='R1413_sw_D')
     ap.add_argument('--out', default='experiments/R1413_sw_D')
     ap.add_argument('--folds', default='0,1,2,3,4')
+    ap.add_argument('--oof-only', action='store_true')
     args = ap.parse_args()
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     exp = PROJECT_ROOT / 'experiments' / args.exp
@@ -68,6 +69,8 @@ def main():
                         depth=np.concatenate(deps), folds=np.concatenate(fl),
                         sw_reg=np.concatenate(regs))
 
+    if args.oof_only:
+        print('oof-only: skipping test inference'); return
     # ---- TEST: average fold models in log space ----
     tc = cfg['test_dir']
     test_wells = prepare_all_wells(PROJECT_ROOT / tc, config=cfg,
