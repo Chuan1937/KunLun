@@ -1,0 +1,23 @@
+{
+  "status": "TRUSTED ONLINE BASELINE (A-board 82.62)",
+  "file": "outputs/baseline_82_62/result.json",
+  "md5": "d646b70de37f12ab33346d55a069b9ed",
+  "bytes": 11985589,
+  "source_commit": "18af1b1",
+  "source_path_at_commit": "RPPWLC/outputs/result.json",
+  "modelName": "RPPWLC_GBM_rich_honest",
+  "generator_script": "scripts/gbm_submit.py",
+  "features": "267-dim rich features (src/features.py build_features_for_well on clean_raw_df output)",
+  "model": "XGBClassifier gate + XGBRegressor per target; 5-fold well CV; test averaged over 5 fold models",
+  "reproduction": {
+    "attempted": true,
+    "reproduced_md5": "d6663663a303600e855146418d00dc01",
+    "matches": false,
+    "diff": "POR 26% of points differ (mean|d| 0.095), PERM 29% (0.062), SW 17% (0.572)",
+    "cause": "gbm_submit.py and src/features.py/preprocessing.py are byte-identical between 18af1b1 and HEAD; diff is XGBoost hist multithreading non-determinism",
+    "oof_acc_repro": {"POR": 0.7590, "PERM": 0.8971, "SW": 0.7443},
+    "oof_acc_e600a": {"POR": 0.7583, "PERM": 0.8969, "SW": 0.7441}
+  },
+  "thresholds_repro_run": {"POR": 0.185, "PERM": 0.36, "SW": 0.095},
+  "note": "Not byte-reproducible; treat this file as the sole trusted online reference. Single-target candidates must copy PERM/SW (or POR) byte-identically from this file."
+}
