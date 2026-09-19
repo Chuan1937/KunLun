@@ -91,6 +91,7 @@ def main():
     ap.add_argument('--epochs', type=int, default=0, help='override max_epochs')
     ap.add_argument('--crops', type=int, default=0, help='override crops_per_epoch')
     ap.add_argument('--batch', type=int, default=0, help='override batch_size')
+    ap.add_argument('--init-ckpt', default='', help='SSL trunk checkpoint to initialize from')
     ap.add_argument('--val-every', type=int, default=2)
     ap.add_argument('--progress', action='store_true')
     ap.add_argument('--max-train-wells', type=int, default=16)
@@ -168,6 +169,10 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     model = load_model(cfg, device)
+    if args.init_ckpt:
+        sd = torch.load(args.init_ckpt, map_location=device, weights_only=False)['model_state_dict']
+        missing, unexpected = model.load_state_dict(sd, strict=False)
+        print(f'  init from {args.init_ckpt}: missing={len(missing)} unexpected={len(unexpected)}')
     optimizer = torch.optim.AdamW(model.parameters(), lr=tc['lr'],
                                   weight_decay=tc['weight_decay'])
     total_steps = tc['max_epochs'] * len(train_loader)

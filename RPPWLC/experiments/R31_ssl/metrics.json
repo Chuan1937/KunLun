@@ -1,0 +1,8 @@
+{
+  "stage": "S1 self-supervised masked-curve pretraining on 90 wells (80 train + 10 test)",
+  "config": {"channels": 370, "window": 1024, "epochs": 15, "crops": 2000, "mask": "3 spans, 30%"},
+  "maskMSE": {"start": 1744.3, "end": 410.0},
+  "finetune_SW_fold0": {"ssl_init_best_val_sw_nb": 0.1827, "scratch_D_fold0": 0.1902,
+                         "delta": -0.0075},
+  "verdict": "S1 negative: SSL trunk init does not help SW (worse than from-scratch). Gate (>= +0.02 nb on 2 folds) not met; stop S1."
+}
