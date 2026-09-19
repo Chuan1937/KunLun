@@ -38,6 +38,7 @@ CTX_METRES = [0.5, 2.0, 8.0]
 CTX_METRES_EXT = [0.5, 2.0, 8.0, 16.0, 32.0, 50.0]
 CTX_METRES_EXT2 = [0.5, 2.0, 8.0, 16.0, 32.0, 50.0, 100.0]
 CTX_METRES_EXT3 = [0.5, 2.0, 8.0, 16.0, 32.0, 50.0, 100.0, 200.0]
+CTX_METRES_EXT4 = [0.5, 2.0, 8.0, 16.0, 32.0, 50.0, 64.0, 100.0, 128.0]
 
 
 def build_matrix(wells, features, target, ctx_metres=None):

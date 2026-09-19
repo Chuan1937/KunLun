@@ -1,0 +1,14 @@
+{
+  "stage": "R33/R34/R36/R37 increased-investment seed study",
+  "tabpfn_por_seeds_gated": {"seed0_ext100": 0.7679, "seed1_tta": 0.7691, "seed2": 0.7677, "seed3": 0.3648, "seedavg": 0.7686},
+  "tabpfn_sw_seeds_gated": {"seed0_ext100": 0.7494, "seed1_tta": 0.7492, "seed2": 0.7492, "seed3": 0.7492, "seedavg": 0.7496},
+  "ext4_128m": {"POR_delta_total": 0.2194, "SW_delta_total": 0.1536, "note": "worse than 100m; 100m optimum holds"},
+  "timemoe_sw_seeds_gated": {"tm26": 0.7508, "tm42": 0.7507, "tm77": 0.7510, "tm123": 0.7522, "tm2024": 0.7509, "tmavg_4": 0.7512},
+  "oof_selected_best": {"total": 80.8976, "delta": 0.6898,
+    "config": "POR=tta(seed1) 1.0; SW=0.7*tm123+0.3*sw_seedavg; PERM=0.6tp+0.4base",
+    "caveat": "selecting the luckiest single seed is optimistic"},
+  "robust_seedavg": {"total": 80.8173, "delta": 0.6095,
+    "config": "POR=ext100; SW=0.7*tmavg(26/42/123/2024)+0.3*ext100; PERM=0.6tp+0.4base",
+    "note": "removing seed-selection bias: no robust gain over candidate_S2b (+0.6068)"},
+  "verdict": "Additional seeds (4 POR TabPFN draws, 3 TimeMoE SW seeds) marginally reorder single-seed leaders but do NOT improve the robust (seed-averaged) ensemble beyond candidate_S2b. The apparent +0.690 is selection optimism; robust delta ~= +0.610. Diminishing returns confirmed. Deliverable: outputs/candidate_S2c (variance-reduced S2b variant)."
+}
