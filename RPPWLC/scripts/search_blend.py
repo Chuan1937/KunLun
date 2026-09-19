@@ -50,12 +50,12 @@ def _avg_log(t, arrs):
 POR_SAVG = _avg_log('POR', _POR_SEEDS)
 SW_SAVG = _avg_log('SW', _SW_SEEDS)
 C = {
-    'POR': {'base': B['POR'], 'savg': POR_SAVG, 'ext50': ser('experiments/R28_s2_multiscale_por/oof.npz', 'new_reg'),
+    'POR': {'base': B['POR'], 'lgbm': ser('experiments/R41_altreg/POR_lgbm.npz','reg'), 'cat': ser('experiments/R41_altreg/POR_cat.npz','reg'), 'savg': POR_SAVG, 'ext50': ser('experiments/R28_s2_multiscale_por/oof.npz', 'new_reg'),
             'ext100': ser('experiments/R28b_longctx_por/oof.npz', 'new_reg'),
             'ext200': ser('experiments/R28c_200m_por/oof.npz', 'new_reg'),
             'ext4': ser('experiments/R33_ext4_por/oof.npz', 'new_reg'),
             'tta': ser('experiments/R34_tta_por/oof.npz', 'new_reg')},
-    'SW': {'base': B['SW'], 'savg': SW_SAVG, 'tm26': ser('experiments/R1413_sw_D/sw_oof.npz', 'sw_reg'),
+    'SW': {'base': B['SW'], 'lgbm': ser('experiments/R41_altreg/SW_lgbm.npz','reg'), 'cat': ser('experiments/R41_altreg/SW_cat.npz','reg'), 'savg': SW_SAVG, 'tm26': ser('experiments/R1413_sw_D/sw_oof.npz', 'sw_reg'),
            'tm77': ser('experiments/R26_sw_seed777/sw_oof.npz', 'sw_reg'),
            'ext50': ser('experiments/R28_s2_multiscale_sw/oof.npz', 'new_reg'),
            'ext100': ser('experiments/R28b_longctx_sw/oof.npz', 'new_reg'),

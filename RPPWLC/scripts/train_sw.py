@@ -93,6 +93,7 @@ def main():
     ap.add_argument('--batch', type=int, default=0, help='override batch_size')
     ap.add_argument('--init-ckpt', default='', help='SSL trunk checkpoint to initialize from')
     ap.add_argument('--val-every', type=int, default=2)
+    ap.add_argument('--window', type=int, default=0, help='override training window')
     ap.add_argument('--progress', action='store_true')
     ap.add_argument('--max-train-wells', type=int, default=16)
     ap.add_argument('--base-dir', default='experiments/R1300_selector')
@@ -107,6 +108,8 @@ def main():
         tc['crops_per_epoch'] = args.crops
     if args.batch:
         tc['batch_size'] = args.batch
+    if args.window:
+        tc['window'] = args.window
     if args.task == 'sw_only':
         tc['curriculum_gate_epochs'] = 0
         tc['loss_weights'] = {'POR_reg': 0.0, 'PERM_reg': 0.0, 'SW_reg': 1.0,
