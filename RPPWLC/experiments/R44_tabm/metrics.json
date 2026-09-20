@@ -1,0 +1,6 @@
+{
+  "stage": "R44 TabM (BatchEnsemble MLP) base learner OOF",
+  "gated": {"POR": 0.7346, "SW": 0.7399, "PERM": "not in top"},
+  "config": "284 rich features, standardized, log target, L1, 30 epochs, k=8, d_block=256",
+  "verdict": "worse than base and TabPFN/TimeMoE; does not enter the winning ensemble"
+}

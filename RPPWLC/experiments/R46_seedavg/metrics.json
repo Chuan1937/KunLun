@@ -1,0 +1,14 @@
+{
+  "stage": "R45/R46 fully seed-averaged submission",
+  "components": {
+    "POR": "mean of 4 TabPFN ext100 context draws (seeds 0..3)",
+    "SW": "0.7*mean(TimeMoE seeds 26/42/123/2024) + 0.3*mean(TabPFN ext100 seeds 0..3)",
+    "PERM": "0.4*GBM + 0.6*TabPFN"
+  },
+  "oof_gated": {"POR": 0.7687, "SW": 0.7518, "PERM": 0.8995},
+  "oof_total": 80.8566,
+  "oof_delta": 0.6488,
+  "est_lb": 83.27,
+  "note": "robust (no single-seed selection); beats candidate_S2b (+0.6068) and candidate_S2c (+0.6095)",
+  "deliverable": "outputs/candidate_S2d (RPPWLC_s2d_seedavg4)"
+}
