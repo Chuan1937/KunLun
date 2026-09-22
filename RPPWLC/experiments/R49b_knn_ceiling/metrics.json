@@ -1,0 +1,17 @@
+{
+  "POR": {
+    "n_nb_sampled": 208484,
+    "knn_mean_nb": 0.19297243114339502,
+    "knn_median_nb": 0.1889761726631508
+  },
+  "PERM": {
+    "n_nb_sampled": 204651,
+    "knn_mean_nb": 0.6939355199762136,
+    "knn_median_nb": 0.7066999380740501
+  },
+  "SW": {
+    "n_nb_sampled": 191466,
+    "knn_mean_nb": 0.13460004325970462,
+    "knn_median_nb": 0.13421168873332498
+  }
+}
