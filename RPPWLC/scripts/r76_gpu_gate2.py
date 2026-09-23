@@ -90,8 +90,10 @@ def main():
                 opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
                 idx = np.where(tr)[0]
                 rng = np.random.RandomState(seed + f)
-                Xt = torch.from_numpy(Xall)
+                Xt = torch.from_numpy(np.nan_to_num(Xall, nan=0.0, posinf=0.0, neginf=0.0))
                 yt = torch.from_numpy(bnd.astype(np.float32))
+                pos = float(yt[torch.from_numpy(idx)].mean().item()) if len(idx) else 0.5
+                posw = float(min(20.0, FNW[t] * (1 - pos) / max(pos, 1e-6)))
                 best, bpath = 1e9, out / f'{t}_s{seed}_f{f}.pt'
                 for ep in range(args.epochs):
                     rng.shuffle(idx)
@@ -103,9 +105,11 @@ def main():
                         xb = Xt[sl].to(device)
                         yb = yt[sl].to(device)
                         logit = model(xb)
-                        loss_m = nn.functional.binary_cross_entropy_with_logits(logit, yb, reduction='none')
-                        w = torch.where(yb > 0.5, torch.full_like(yb, FNW[t]), torch.ones_like(yb))
-                        loss = (loss_m * w).mean()
+                        loss = nn.functional.binary_cross_entropy_with_logits(
+                            logit, yb, pos_weight=torch.tensor(posw, device=device))
+                        if not torch.isfinite(loss):
+                            opt.zero_grad()
+                            continue
                         opt.zero_grad()
                         loss.backward()
                         nn.utils.clip_grad_norm_(model.parameters(), 3.0)
@@ -113,10 +117,11 @@ def main():
                         tot += float(loss.detach()) * len(sl)
                         nb += len(sl)
                     el = tot / max(nb, 1)
-                    if el < best:
+                    if el < best and np.isfinite(el):
                         best = el
                         torch.save(model.state_dict(), bpath)
-                torch.save(model.state_dict(), bpath)
+                if not Path(bpath).exists():
+                    torch.save(model.state_dict(), bpath)
                 model.load_state_dict(torch.load(bpath, map_location=device))
                 model.eval()
                 with torch.no_grad():
