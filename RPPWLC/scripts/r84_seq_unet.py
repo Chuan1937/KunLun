@@ -142,9 +142,10 @@ def main():
                 loss_g = (F.binary_cross_entropy_with_logits(logit, b, reduction='none') * vv).sum() / (vv.sum() + 1e-5)
                 # reg on non-boundary
                 nbm = vv * (1 - b)
-                if nbm.sum() > 10:
+                pred = torch.clamp(pred, -5, 8)
+                if float(nbm.sum()) > 10:
                     if t == 'SW':
-                        ty = torch.log(yv + 1)
+                        ty = torch.log(torch.clamp(yv, 0, None) + 1)
                     elif t == 'POR':
                         ty = yv
                     else:
@@ -153,6 +154,9 @@ def main():
                 else:
                     loss_r = pred.sum() * 0
                 loss = loss_g + loss_r
+                if not torch.isfinite(loss):
+                    opt.zero_grad()
+                    continue
                 opt.zero_grad()
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), 3)
