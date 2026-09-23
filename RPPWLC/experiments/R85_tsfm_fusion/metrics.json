@@ -1,0 +1,34 @@
+{
+  "total_gate_search": 78.24802077356955,
+  "acc_gate_search": {
+    "POR": {
+      "thr": 0.07500000000000001,
+      "acc": 0.7266121555069073
+    },
+    "PERM": {
+      "thr": 0.255,
+      "acc": 0.87429379344955
+    },
+    "SW": {
+      "thr": 0.07,
+      "acc": 0.7385535239322308
+    }
+  },
+  "best_total": 78.24802077356955,
+  "best_acc": {
+    "POR": {
+      "thr": 0.07500000000000001,
+      "acc": 0.7266121555069073
+    },
+    "PERM": {
+      "thr": 0.255,
+      "acc": 0.87429379344955
+    },
+    "SW": {
+      "thr": 0.07,
+      "acc": 0.7385535239322308
+    }
+  },
+  "best_tag": "gate",
+  "note": "R85 TimesFM novelty + well-rank + CatBoost GPU fusion; D6 GroupKFold"
+}
