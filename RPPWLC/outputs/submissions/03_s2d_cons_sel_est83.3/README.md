@@ -1,4 +1,6 @@
-# 提交 03 — S2d + 近边界 snap（本地 well-level 最强）
+# 提交 03 — S2d + 近边界 snap（本地 well-level 最强 / 线上 82.3）
+
+完整方法定稿见 [`../../BEST_METHOD.md`](../../BEST_METHOD.md)。
 
 **本地 well-level OOF（D6, group=LogId, 5-fold GroupKFold）Total_Score ≈ 80.94–80.96**
 （`src.metric.compute_metrics` / `scripts/oof_common.off_acc`；非样本随机划分）
