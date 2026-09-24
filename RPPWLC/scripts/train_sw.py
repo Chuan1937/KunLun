@@ -123,7 +123,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--task', choices=['multitask', 'sw_only'], default='sw_only')
     ap.add_argument('--aug', choices=['on', 'off', 'missing', 'noise'], default='off')
-    ap.add_argument('--feature-subset', choices=['rich', 'core', 'raw'], default='rich')
+    ap.add_argument('--feature-subset', choices=['rich', 'mid', 'core', 'raw'],
+                    default='rich')
     ap.add_argument('--noise-frac', type=float, default=0.02)
     ap.add_argument('--encoder-lr-scale', type=float, default=1.0,
                     help='lr multiplier for pretrained encoder params when --init-ckpt is set')
@@ -196,6 +197,8 @@ def main():
         channel_names = get_core_channel_names()
     elif args.feature_subset == 'raw':
         channel_names = get_raw_channel_names()
+    elif args.feature_subset == 'mid':
+        channel_names = get_channel_names(False)   # base+derived+angular+depth+wz+mask+context
     else:
         channel_names = get_channel_names(True)
     cfg['model']['in_channels'] = len(channel_names)

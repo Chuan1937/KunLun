@@ -9,6 +9,51 @@ import random
 
 BASE_CURVES = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT',
                'DEVI', 'BIT']
+ROLL_COLS = ['GR', 'DEN', 'CNL', 'AC', 'RT', 'RXO']
+ROLL_WINDOWS = [5, 21, 51]
+
+
+def _recompute_wz(x, channel_names, base_names, wz_stats):
+    """Recompute per-well robust z-scores from the perturbed base rows."""
+    idx = {n: i for i, n in enumerate(channel_names)}
+    for c in base_names:
+        n = f'{c}_wz'
+        if n not in idx:
+            continue
+        med, mad = wz_stats.get(c, (0.0, 0.0))
+        if mad > 1e-8:
+            x[idx[n]] = np.clip((x[idx[c]] - med) / (1.4826 * mad),
+                                -8, 8).astype(np.float32)
+        else:
+            x[idx[n]] = 0.0
+
+
+def _recompute_context(x, channel_names, full_series, start, end):
+    """Recompute rolling/derivative context from the perturbed full-well series.
+
+    Uses the full well for side context so the crop edges stay unbiased.
+    """
+    import pandas as pd
+    idx = {n: i for i, n in enumerate(channel_names)}
+    for col in ROLL_COLS:
+        if col not in full_series:
+            continue
+        s = pd.Series(full_series[col])
+        for w in ROLL_WINDOWS:
+            roll = s.rolling(w, center=True, min_periods=1)
+            k = f'{col}_r{w}_mean'
+            if k in idx:
+                x[idx[k]] = roll.mean().to_numpy()[start:end].astype(np.float32)
+            k = f'{col}_r{w}_std'
+            if k in idx:
+                x[idx[k]] = roll.std().fillna(0).to_numpy()[start:end].astype(np.float32)
+    for col in ROLL_COLS:
+        if col not in full_series:
+            continue
+        v = full_series[col]
+        k = f'{col}_d1'
+        if k in idx:
+            x[idx[k]] = np.diff(v, prepend=v[0])[start:end].astype(np.float32)
 
 
 def _recompute_derived(x, channel_names):
@@ -65,12 +110,22 @@ class WellLogDataset(Dataset):
         self.base_names = [c for c in BASE_CURVES if c in self.idx]
         self.mask_idx = {c: self.idx[f'{c}_mask']
                          for c in BASE_CURVES if f'{c}_mask' in self.idx}
-        # per-well fill value = median of the (already imputed) channel
+        self.has_context = any(f'{c}_r5_mean' in self.idx for c in ROLL_COLS)
+        # per-well fill value + robust z stats, for consistent augmentation
         self.fill = {}
+        self.wz_stats = {}
         for log_id, data in wells.items():
             self.fill[log_id] = {c: float(np.nanmedian(data['channels'][c]))
                                  for c in self.base_names
                                  if c in data['channels']}
+            st = {}
+            for c in self.base_names:
+                if c not in data['channels']:
+                    continue
+                v = data['channels'][c]
+                med = float(np.nanmedian(v))
+                st[c] = (med, float(np.nanmedian(np.abs(v - med))))
+            self.wz_stats[log_id] = st
 
         # Build well list with valid lengths
         self.well_ids = []
@@ -130,9 +185,9 @@ class WellLogDataset(Dataset):
             if self.aug_mode == 'legacy':
                 x = self._augment(x)
             elif self.aug_mode == 'missing':
-                x = self._augment_missing(x, log_id)
+                x = self._augment_missing(x, data, start, end, log_id)
             elif self.aug_mode == 'noise':
-                x = self._augment_noise(x)
+                x = self._augment_noise(x, data, start, end, log_id)
             else:
                 raise ValueError(f'unknown aug_mode {self.aug_mode}')
 
@@ -204,23 +259,23 @@ class WellLogDataset(Dataset):
 
         return x
 
-    def _occlude(self, x, c, start, end, fill):
-        """Set one base curve's [start:end) to the imputation fill and mark the
-        observation mask. Derived channels are recomputed for consistency."""
-        i = self.idx[c]
-        x[i, start:end] = fill
-        # a single base curve may have no mask channel in a core subset
-        if c in self.mask_idx:
-            x[self.mask_idx[c], start:end] = 1.0
+    def _propagate(self, x, full_series, start, end, log_id):
+        """Recompute every dependent channel after a base-curve perturbation."""
         _recompute_derived(x, self.channel_names)
+        st = self.wz_stats.get(log_id)
+        if st:
+            _recompute_wz(x, self.channel_names, self.base_names, st)
+        if self.has_context:
+            _recompute_context(x, self.channel_names, full_series, start, end)
 
-    def _augment_missing(self, x, log_id):
+    def _augment_missing(self, x, data, start, end, log_id):
         """N2: consistent missingness augmentation.
 
         Per window: with p=0.10 occlude a contiguous 0.5-2 m interval of one
-        base curve, or with p=0.05 occlude one base curve over the whole window
-        (mutually exclusive). Fill uses the well imputation value and the
-        observation mask is updated; derived channels are recomputed.
+        base curve, or with p=0.05 occlude one base curve over the whole window.
+        Fill uses the well imputation value, the observation mask is updated, and
+        derived/wz/context channels (when present) are recomputed from the
+        perturbed full-well series.
         """
         C, L = x.shape
         fill_map = self.fill.get(log_id)
@@ -230,26 +285,35 @@ class WellLogDataset(Dataset):
         if draw >= 0.15:
             return x
         c = random.choice(self.base_names)
-        if c not in fill_map:
+        if c not in fill_map or c not in data['channels']:
             return x
+        i = self.idx[c]
+        full = {k: data['channels'][k].copy()
+                for k in self.base_names if k in data['channels']}
         fill = np.float32(fill_map[c])
         if draw < 0.10:
             seg_m = random.uniform(0.5, 2.0)
             seg = int(round(seg_m / max(self.sample_interval, 1e-6)))
             seg = max(1, min(seg, max(1, int(0.10 * L))))
-            start = random.randint(0, L - seg)
-            self._occlude(x, c, start, start + seg, fill)
+            s = random.randint(0, L - seg)
+            x[i, s:s + seg] = fill
+            full[c][start + s:start + s + seg] = fill
+            if c in self.mask_idx:
+                x[self.mask_idx[c], s:s + seg] = 1.0
         else:
-            self._occlude(x, c, 0, L, fill)
+            x[i] = fill
+            full[c][start:end] = fill
+            if c in self.mask_idx:
+                x[self.mask_idx[c]] = 1.0
+        self._propagate(x, full, start, end, log_id)
         return x
 
-    def _augment_noise(self, x):
+    def _augment_noise(self, x, data, start, end, log_id):
         """N3: weak, per-curve noise on observed values only.
 
         Triggered with p=0.20; perturbs 1-2 base curves using training-well
-        per-curve scales; observed positions only (mask==0); derived channels
-        recomputed; values pushed outside the physical range are redrawn once
-        then clipped.
+        per-curve scales; observed positions only; dependent channels recomputed;
+        out-of-range values redrawn once then clipped.
         """
         C, L = x.shape
         if not self.base_names or random.random() >= 0.20:
@@ -258,8 +322,12 @@ class WellLogDataset(Dataset):
                  and self.noise_scale[c] > 0]
         if not names:
             return x
+        full = {k: data['channels'][k].copy()
+                for k in self.base_names if k in data['channels']}
         k = min(len(names), random.randint(1, 2))
         for c in random.sample(names, k):
+            if c not in full:
+                continue
             i = self.idx[c]
             obs = (x[self.mask_idx[c]] < 0.5) if c in self.mask_idx \
                 else np.ones(L, dtype=bool)
@@ -267,18 +335,19 @@ class WellLogDataset(Dataset):
                 continue
             scale = float(self.noise_scale[c])
             noise = np.random.normal(0, scale, L).astype(np.float32)
-            perturbed = x[i].copy()
-            perturbed[obs] = (perturbed[obs] + noise[obs]).astype(np.float32)
+            pert = x[i].copy()
+            pert[obs] = (pert[obs] + noise[obs]).astype(np.float32)
             lo, hi = self.phys_ranges.get(c, (None, None))
             if lo is not None:
-                bad = np.isfinite(perturbed) & ((perturbed < lo) | (perturbed > hi))
+                bad = np.isfinite(pert) & ((pert < lo) | (pert > hi))
                 if bad.any():
                     redraw = np.random.normal(0, scale, int(bad.sum())).astype(np.float32)
-                    perturbed[bad] = (x[i][bad] + redraw).astype(np.float32)
-                    bad2 = (perturbed < lo) | (perturbed > hi)
-                    perturbed[bad2] = np.clip(perturbed[bad2], lo, hi)
-            x[i] = perturbed
-        _recompute_derived(x, self.channel_names)
+                    pert[bad] = (x[i][bad] + redraw).astype(np.float32)
+                    bad2 = (pert < lo) | (pert > hi)
+                    pert[bad2] = np.clip(pert[bad2], lo, hi)
+            x[i] = pert
+            full[c][start:end] = pert
+        self._propagate(x, full, start, end, log_id)
         return x
 
 
