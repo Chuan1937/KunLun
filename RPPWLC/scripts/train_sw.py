@@ -48,6 +48,12 @@ CORE_CURVES = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT',
                'DEVI', 'BIT']
 
 
+def get_raw_channel_names():
+    """raw curves + observation masks + depth (24 channels), no derived copies."""
+    return CORE_CURVES + [f'{c}_mask' for c in CORE_CURVES] + \
+        ['depth_norm', 'depth_from_top']
+
+
 def get_core_channel_names():
     """Pointwise-consistent core input: base + derived + angular + depth + mask.
 
@@ -116,8 +122,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--task', choices=['multitask', 'sw_only'], default='sw_only')
     ap.add_argument('--aug', choices=['on', 'off', 'missing', 'noise'], default='off')
-    ap.add_argument('--feature-subset', choices=['rich', 'core'], default='rich')
+    ap.add_argument('--feature-subset', choices=['rich', 'core', 'raw'], default='rich')
     ap.add_argument('--noise-frac', type=float, default=0.02)
+    ap.add_argument('--encoder-lr-scale', type=float, default=1.0,
+                    help='lr multiplier for pretrained encoder params when --init-ckpt is set')
     ap.add_argument('--fold', type=int, default=0)
     ap.add_argument('--config', default='configs/e700m.yaml')
     ap.add_argument('--exp', default='R1410_sw')
@@ -172,8 +180,12 @@ def main():
     train_wells = {k: v for k, v in wells.items() if wf.get(k) != args.fold}
     val_wells = {k: v for k, v in wells.items() if wf.get(k) == args.fold}
 
-    channel_names = (get_core_channel_names() if args.feature_subset == 'core'
-                     else get_channel_names(True))
+    if args.feature_subset == 'core':
+        channel_names = get_core_channel_names()
+    elif args.feature_subset == 'raw':
+        channel_names = get_raw_channel_names()
+    else:
+        channel_names = get_channel_names(True)
     cfg['model']['in_channels'] = len(channel_names)
     stats = compute_target_stats(train_wells, wf, args.fold, data_config)
     phys = get_physical_indices(channel_names)
@@ -224,8 +236,19 @@ def main():
         sd = torch.load(args.init_ckpt, map_location=device, weights_only=False)['model_state_dict']
         missing, unexpected = model.load_state_dict(sd, strict=False)
         print(f'  init from {args.init_ckpt}: missing={len(missing)} unexpected={len(unexpected)}')
-    optimizer = torch.optim.AdamW(model.parameters(), lr=tc['lr'],
-                                  weight_decay=tc['weight_decay'])
+    if args.init_ckpt and args.encoder_lr_scale != 1.0:
+        enc, head_p = [], []
+        for n, p in model.named_parameters():
+            (head_p if (n.startswith('head.') or n.startswith('dist_head.')) else enc).append(p)
+        optimizer = torch.optim.AdamW([
+            {'params': enc, 'lr': tc['lr'] * args.encoder_lr_scale},
+            {'params': head_p, 'lr': tc['lr']}],
+            lr=tc['lr'], weight_decay=tc['weight_decay'])
+        print(f'  param groups: encoder={len(enc)} lr_scale={args.encoder_lr_scale}, '
+              f'head={len(head_p)}')
+    else:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=tc['lr'],
+                                      weight_decay=tc['weight_decay'])
     total_steps = tc['max_epochs'] * len(train_loader)
     warmup = int(total_steps * tc.get('warmup_ratio', 0.05))
 
