@@ -14,6 +14,7 @@ Usage:
 """
 import argparse
 import json
+import random
 import sys
 import time
 import warnings
@@ -126,6 +127,8 @@ def main():
     ap.add_argument('--noise-frac', type=float, default=0.02)
     ap.add_argument('--encoder-lr-scale', type=float, default=1.0,
                     help='lr multiplier for pretrained encoder params when --init-ckpt is set')
+    ap.add_argument('--deterministic', action='store_true',
+                    help='deterministic cudnn + seeded data workers (repeatable runs)')
     ap.add_argument('--fold', type=int, default=0)
     ap.add_argument('--config', default='configs/e700m.yaml')
     ap.add_argument('--exp', default='R1410_sw')
@@ -166,7 +169,16 @@ def main():
     torch.manual_seed(args.seed); np.random.seed(args.seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(args.seed)
-    torch.backends.cudnn.benchmark = True
+    torch.backends.cudnn.benchmark = not args.deterministic
+    if args.deterministic:
+        torch.backends.cudnn.deterministic = True
+        torch.use_deterministic_algorithms(True, warn_only=(not args.deterministic))
+
+    def _worker_init(worker_id):
+        s = (torch.initial_seed() + worker_id) % (2 ** 32)
+        np.random.seed(s)
+        random.seed(s)
+
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     data_config = load_config()
@@ -202,9 +214,13 @@ def main():
                               sample_interval=data_config.get('sample_interval', 0.1),
                               phys_ranges=data_config.get('physical_ranges', {}),
                               noise_scale=noise_scale)
+    g = torch.Generator()
+    g.manual_seed(args.seed)
     train_loader = DataLoader(train_ds, batch_size=tc['batch_size'], shuffle=True,
                               num_workers=tc.get('num_workers', 4),
-                              collate_fn=collate_fn, pin_memory=True, drop_last=True)
+                              collate_fn=collate_fn, pin_memory=True, drop_last=True,
+                              worker_init_fn=_worker_init if args.deterministic else None,
+                              generator=g if args.deterministic else None)
 
     # count SW non-boundary points that contribute to the loss
     ty, tv, tb = sw_masks(train_wells)
@@ -231,6 +247,8 @@ def main():
     out = PROJECT_ROOT / 'experiments' / args.exp
     out.mkdir(parents=True, exist_ok=True)
 
+    if args.deterministic:
+        cfg['model']['det_upsample'] = True
     model = load_model(cfg, device)
     if args.init_ckpt:
         sd = torch.load(args.init_ckpt, map_location=device, weights_only=False)['model_state_dict']
@@ -372,6 +390,8 @@ def main():
         'experiment': args.exp, 'task': args.task, 'aug': args.aug,
         'aug_mode': aug_mode, 'feature_subset': args.feature_subset,
         'n_channels': len(channel_names), 'noise_frac': args.noise_frac,
+        'deterministic': bool(args.deterministic), 'init_ckpt': args.init_ckpt,
+        'encoder_lr_scale': args.encoder_lr_scale,
         'fold': args.fold, 'seed': args.seed, 'epochs': tc['max_epochs'],
         'window': tc['window'], 'crops_per_epoch': tc.get('crops_per_epoch'),
         'n_sw_loss_points': n_sw_loss_pts, 'n_sw_val_nb': int(n_val_nb),

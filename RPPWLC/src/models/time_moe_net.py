@@ -4,6 +4,7 @@ Adapted to dense well-log regression: the sequence is patchified, encoded by a
 bidirectional Transformer whose FFN is a soft MoE, then upsampled back to full
 depth resolution for the shared gate/regression heads.
 """
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -49,12 +50,37 @@ class MoETransformerLayer(nn.Module):
         return x
 
 
+_UP_CACHE = {}
+
+
+def _linear_up_weight(L, Lp, device):
+    """Deterministic linear-interpolation matrix for align_corners=False.
+
+    Replaces F.interpolate(mode='linear'), whose CUDA backward is
+    non-deterministic. Built once per (L, Lp) on CPU.
+    """
+    key = (L, Lp)
+    W = _UP_CACHE.get(key)
+    if W is None:
+        t = (np.arange(L, dtype=np.float64) + 0.5) * (Lp / L) - 0.5
+        t = np.clip(t, 0, Lp - 1)
+        lo = np.floor(t).astype(np.int64)
+        hi = np.minimum(lo + 1, Lp - 1)
+        W = np.zeros((L, Lp), dtype=np.float32)
+        W[np.arange(L), lo] += (hi - t).astype(np.float32)
+        W[np.arange(L), hi] += (t - lo).astype(np.float32)
+        _UP_CACHE[key] = W
+    return torch.from_numpy(W).to(device)
+
+
 class PetroTimeMoE(nn.Module):
     def __init__(self, in_channels=353, hidden_channels=128, patch_len=8,
                  d_model=128, num_layers=4, num_heads=4, ffn_dim=512,
                  num_experts=4, dropout=0.1, use_seg_refine=True,
-                 seg_stages=2, dist_bins=0, recon_out=0, heads=True, **kwargs):
+                 seg_stages=2, dist_bins=0, recon_out=0, heads=True,
+                 det_upsample=False, **kwargs):
         super().__init__()
+        self.det_upsample = bool(det_upsample)
         self.stem = nn.Sequential(
             nn.Conv1d(in_channels, hidden_channels, 7, padding=3),
             nn.GroupNorm(_group_count(hidden_channels), hidden_channels),
@@ -98,7 +124,11 @@ class PetroTimeMoE(nn.Module):
         for layer in self.layers:
             tokens = layer(tokens)
         tokens = self.norm(tokens).transpose(1, 2)        # [B, d, Lp]
-        up = F.interpolate(tokens, size=L, mode='linear', align_corners=False)
+        if self.det_upsample:
+            W = _linear_up_weight(L, tokens.shape[-1], tokens.device)
+            up = torch.einsum('bdl,il->bdi', tokens, W)
+        else:
+            up = F.interpolate(tokens, size=L, mode='linear', align_corners=False)
         h = self.up(up) + h
         h = h + self.local(h)
         out = self.head(h) if self.heads else {}
