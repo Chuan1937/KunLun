@@ -298,3 +298,114 @@ def collate_fn(batch):
     starts = [b['start'] for b in batch]
     return {'x': x, 'targets': targets, 'boundaries': boundaries,
             'valid': valid, 'logIds': log_ids, 'starts': starts}
+
+
+class MaskedReconDataset(Dataset):
+    """Self-supervised masked-reconstruction dataset (Stage-2 pretraining).
+
+    Input channels = raw base curves + their observation masks + depth (no
+    derived / wz / rolling / rich copies), so a reconstruction target cannot be
+    recovered from a redundant clean channel.  Each window is occluded with two
+    operation types (cross-channel long gaps, contiguous spans); the observation
+    mask is updated consistently.
+
+    Returns x, the pre-occlusion base targets, and recon_mask = artificially
+    occluded AND originally-observed positions (the only loss positions).
+    """
+
+    def __init__(self, wells, channel_names, recon_names, window=1024,
+                 crops_per_epoch=3000, span_m=(0.5, 4.0), sample_interval=0.1,
+                 max_occluded_frac=0.40):
+        self.wells = wells
+        self.channel_names = channel_names
+        self.recon_names = recon_names
+        self.window = window
+        self.crops_per_epoch = crops_per_epoch
+        self.span_m = span_m
+        self.sample_interval = sample_interval
+        self.max_occluded_frac = max_occluded_frac
+        self.idx = {n: i for i, n in enumerate(channel_names)}
+        self.recon_idx = [self.idx[c] for c in recon_names if c in self.idx]
+        self.recon_names = [c for c in recon_names if c in self.idx]
+        self.mask_idx = [self.idx[f'{c}_mask'] for c in self.recon_names
+                         if f'{c}_mask' in self.idx]
+        self.mask_of = {c: self.idx[f'{c}_mask'] for c in self.recon_names
+                        if f'{c}_mask' in self.idx}
+        self.well_ids = [w for w, d in wells.items() if len(d['depth']) >= window]
+        self.fill = {w: {c: float(np.nanmedian(d['channels'][c]))
+                         for c in self.recon_names if c in d['channels']}
+                     for w, d in wells.items()}
+
+    def __len__(self):
+        return self.crops_per_epoch
+
+    def __getitem__(self, idx):
+        log_id = random.choice(self.well_ids)
+        data = self.wells[log_id]
+        n = len(data['depth'])
+        start = random.randint(0, n - self.window)
+        end = start + self.window
+        L = self.window
+
+        chans = []
+        for name in self.channel_names:
+            if name in data['channels']:
+                chans.append(data['channels'][name][start:end])
+            else:
+                chans.append(np.zeros(L, dtype=np.float32))
+        x = np.stack(chans).astype(np.float32)
+
+        base = np.stack([data['channels'][c][start:end]
+                         for c in self.recon_names]).astype(np.float32)
+        orig_missing = np.zeros_like(base, dtype=bool)
+        for j, c in enumerate(self.recon_names):
+            if c in self.mask_of:
+                orig_missing[j] = x[self.mask_of[c]] > 0.5
+
+        occ = np.zeros_like(base, dtype=bool)
+        B = len(self.recon_names)
+        # cross-channel long occlusion: 30-80% of the window on 1-2 channels
+        for c in random.sample(range(B), min(random.randint(1, 2), B)):
+            ln = max(1, int(random.uniform(0.3, 0.8) * L))
+            st = random.randint(0, L - ln)
+            occ[c, st:st + ln] = True
+        # contiguous spans: 0.5-4 m, up to 10% of window
+        for _ in range(random.randint(1, 3)):
+            c = random.randrange(B)
+            seg = int(round(random.uniform(*self.span_m) /
+                            max(self.sample_interval, 1e-6)))
+            seg = max(1, min(seg, max(1, int(0.10 * L))))
+            st = random.randint(0, L - seg)
+            occ[c, st:st + seg] = True
+        if occ.mean() > self.max_occluded_frac:
+            # keep at most the first cells up to the cap
+            flat = occ.reshape(-1)
+            keep = np.zeros_like(flat)
+            allowed = int(self.max_occluded_frac * flat.size)
+            keep[np.flatnonzero(flat)[:allowed]] = True
+            occ = keep.reshape(occ.shape)
+
+        fm = self.fill[log_id]
+        for j, c in enumerate(self.recon_names):
+            oc = occ[j]
+            if oc.any() and c in fm:
+                x[self.recon_idx[j], oc] = np.float32(fm[c])
+                if c in self.mask_of:
+                    x[self.mask_of[c], oc] = 1.0
+
+        recon_mask = occ & ~orig_missing & np.isfinite(base)
+        return {
+            'x': torch.from_numpy(x),
+            'recon_target': torch.from_numpy(base),
+            'recon_mask': torch.from_numpy(recon_mask),
+            'logId': log_id,
+        }
+
+
+def collate_recon(batch):
+    return {
+        'x': torch.stack([b['x'] for b in batch]),
+        'recon_target': torch.stack([b['recon_target'] for b in batch]),
+        'recon_mask': torch.stack([b['recon_mask'] for b in batch]),
+        'logIds': [b['logId'] for b in batch],
+    }
