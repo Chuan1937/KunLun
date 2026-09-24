@@ -73,6 +73,26 @@ invisible online.
 3. **收益能否跨井复现** — 未观察到；所有效应 ≤ 种子波动。
 4. **融合后是否值得提交** — 否；冠军 82.3 不变。
 
+## 5b. Budget probe (rich, deterministic, fold 2) — **60 epochs is already optimal**
+
+Motivated by Stage 2's P2 (+0.009 for 2× budget). On the *rich* input:
+
+| seed | 60 ep | 120 ep | 180 ep |
+|---|---|---|---|
+| 2026 | **0.2144** | 0.2020 | 0.1962 |
+| 42 | **0.2151** | 0.2071 | 0.1985 |
+| 123 | **0.2061** | — | — |
+
+Longer budgets are **worse**: with the cosine schedule, 120/180-ep runs peak early
+(best epoch 16–34) and overfit before the LR decays. 60 ep (best epoch 48–50)
+already uses the full decay. ⇒ **no budget lever; keep 60 epochs.**
+
+Side observation: deterministic runs (`det_upsample` + seeded workers) are
+systematically ≈ +0.009 val_sw_nb above the non-deterministic runs at the same
+config (60 ep: 0.2061–0.2151 vs 0.1919–0.2106). The deterministic upsampler is
+both repeatable and (weakly) better, so it is the preferred setting for any
+future SW-component retrain.
+
 ## 6. Recommendation for a next round (highest expected value first)
 
 1. **Keep the determinism fix** and always screen with ≥3 seeds; publish the
