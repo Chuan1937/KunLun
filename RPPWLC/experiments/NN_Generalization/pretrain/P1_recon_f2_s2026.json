@@ -1,0 +1,55 @@
+{
+  "name": "P1_recon_f2_s2026",
+  "fold": 2,
+  "seed": 2026,
+  "epochs": 30,
+  "window": 1024,
+  "crops": 3000,
+  "n_channels": 24,
+  "n_params": 2548507,
+  "inner_train": 51,
+  "inner_val": 13,
+  "best_val_recon": 0.6727536499500275,
+  "best_epoch": 25,
+  "fill_baseline": 0.49449931383132933,
+  "interp_baseline": 0.41118377149105073,
+  "improve_vs_interp": -0.2615698784589768,
+  "log": [
+    {
+      "epoch": 0,
+      "recon_train": 28.72189035542806,
+      "recon_val": 16.563861274719237
+    },
+    {
+      "epoch": 5,
+      "recon_train": 1.6514765208562214,
+      "recon_val": 1.4496239721775055
+    },
+    {
+      "epoch": 10,
+      "recon_train": 1.3188399792512258,
+      "recon_val": 0.801576030254364
+    },
+    {
+      "epoch": 15,
+      "recon_train": 1.0381274330615997,
+      "recon_val": 1.8210512042045592
+    },
+    {
+      "epoch": 20,
+      "recon_train": 0.9341487674713135,
+      "recon_val": 0.8907283246517181
+    },
+    {
+      "epoch": 25,
+      "recon_train": 0.9465928853352864,
+      "recon_val": 0.6727536499500275
+    },
+    {
+      "epoch": 29,
+      "recon_train": 0.8698501485188802,
+      "recon_val": 1.486146903038025
+    }
+  ],
+  "minutes": 4.9
+}
