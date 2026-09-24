@@ -1,0 +1,6 @@
+feature_subset,aug,n,val_sw_nb,val_sw_nb_std,full_total,full_total_std,full_total_delta,pos_wells
+core,missing,2,0.1849,0.0022,80.0248,0.0123,0.0313,7.5
+core,noise,2,0.185,0.0009,80.0415,0.0281,0.048,7.0
+core,off,2,0.1883,0.0039,80.0876,0.0232,0.094,7.5
+rich,off,2,0.2062,0.0057,80.14,0.0187,0.1465,9.0
+rich,on,2,0.2048,0.0015,80.1385,0.0237,0.145,10.0

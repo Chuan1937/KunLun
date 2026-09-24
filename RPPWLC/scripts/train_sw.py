@@ -44,6 +44,38 @@ AUG_ON = {'noise_std': 0.01, 'scale_range': [0.98, 1.02],
           'channel_dropout': 2, 'mask_prob': 0.05}
 AUG_OFF = {'noise_std': 0.0, 'scale_range': [1.0, 1.0],
            'channel_dropout': 0, 'mask_prob': 0.0}
+CORE_CURVES = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT',
+               'DEVI', 'BIT']
+
+
+def get_core_channel_names():
+    """Pointwise-consistent core input: base + derived + angular + depth + mask.
+
+    Excludes wz / rolling-context / rich ``ft_*`` so that every channel is a
+    pointwise function of the base curves (or independent), making augmentation
+    exactly consistent. 33 channels.
+    """
+    base = CORE_CURVES
+    derived = ['log_RT', 'log_RXO', 'log_RT_RXO_ratio', 'CAL_minus_BIT', 'DEN_x_CNL']
+    angular = ['AZIM_sin', 'AZIM_cos', 'DEVI_sin', 'DEVI_cos']
+    depth = ['depth_norm', 'depth_from_top']
+    masks = [f'{c}_mask' for c in CORE_CURVES]
+    return base + derived + angular + depth + masks
+
+
+def compute_noise_scale(train_wells, base_names, frac):
+    """Per-curve robust noise scale (IQR/1.349) estimated on training wells."""
+    out = {}
+    for c in base_names:
+        vals = [wd['channels'][c] for wd in train_wells.values()
+                if c in wd['channels']]
+        if not vals:
+            continue
+        v = np.concatenate([np.asarray(x, dtype=np.float64) for x in vals])
+        q1, q3 = np.percentile(v, [25, 75])
+        rs = (q3 - q1) / 1.349
+        out[c] = float(frac * rs) if rs > 0 else 0.0
+    return out
 FROZEN_GATE_THR = {'POR': None, 'PERM': None, 'SW': None}
 
 
@@ -83,7 +115,9 @@ def sw_nb_score(y, v, b, pred):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--task', choices=['multitask', 'sw_only'], default='sw_only')
-    ap.add_argument('--aug', choices=['on', 'off'], default='off')
+    ap.add_argument('--aug', choices=['on', 'off', 'missing', 'noise'], default='off')
+    ap.add_argument('--feature-subset', choices=['rich', 'core'], default='rich')
+    ap.add_argument('--noise-frac', type=float, default=0.02)
     ap.add_argument('--fold', type=int, default=0)
     ap.add_argument('--config', default='configs/e700m.yaml')
     ap.add_argument('--exp', default='R1410_sw')
@@ -114,7 +148,12 @@ def main():
         tc['curriculum_gate_epochs'] = 0
         tc['loss_weights'] = {'POR_reg': 0.0, 'PERM_reg': 0.0, 'SW_reg': 1.0,
                               'gate': 0.0, 'joint': 0.0}
-    aug = AUG_ON if args.aug == 'on' else AUG_OFF
+    if args.aug == 'on':
+        augment, aug_mode, aug = True, 'legacy', dict(AUG_ON)
+    elif args.aug == 'off':
+        augment, aug_mode, aug = False, 'legacy', dict(AUG_OFF)
+    else:  # missing / noise -> consistent modes
+        augment, aug_mode, aug = True, args.aug, dict(AUG_OFF)
 
     torch.manual_seed(args.seed); np.random.seed(args.seed)
     if torch.cuda.is_available():
@@ -133,15 +172,24 @@ def main():
     train_wells = {k: v for k, v in wells.items() if wf.get(k) != args.fold}
     val_wells = {k: v for k, v in wells.items() if wf.get(k) == args.fold}
 
-    channel_names = get_channel_names(True)
+    channel_names = (get_core_channel_names() if args.feature_subset == 'core'
+                     else get_channel_names(True))
     cfg['model']['in_channels'] = len(channel_names)
     stats = compute_target_stats(train_wells, wf, args.fold, data_config)
     phys = get_physical_indices(channel_names)
+    base_names = [c for c in CORE_CURVES if c in channel_names]
+    noise_scale = (compute_noise_scale(train_wells, base_names, args.noise_frac)
+                   if args.aug == 'noise' else {})
+    print(f'channels={len(channel_names)} subset={args.feature_subset} '
+          f'aug={args.aug}({aug_mode}) noise_frac={args.noise_frac}')
 
     train_ds = WellLogDataset(train_wells, channel_names, window=tc['window'],
                               crops_per_epoch=tc.get('crops_per_epoch', 3000),
-                              augment=(args.aug == 'on'), aug_config=aug,
-                              physical_indices=phys)
+                              augment=augment, aug_config=aug,
+                              physical_indices=phys, aug_mode=aug_mode,
+                              sample_interval=data_config.get('sample_interval', 0.1),
+                              phys_ranges=data_config.get('physical_ranges', {}),
+                              noise_scale=noise_scale)
     train_loader = DataLoader(train_ds, batch_size=tc['batch_size'], shuffle=True,
                               num_workers=tc.get('num_workers', 4),
                               collate_fn=collate_fn, pin_memory=True, drop_last=True)
@@ -299,6 +347,8 @@ def main():
 
     metrics = {
         'experiment': args.exp, 'task': args.task, 'aug': args.aug,
+        'aug_mode': aug_mode, 'feature_subset': args.feature_subset,
+        'n_channels': len(channel_names), 'noise_frac': args.noise_frac,
         'fold': args.fold, 'seed': args.seed, 'epochs': tc['max_epochs'],
         'window': tc['window'], 'crops_per_epoch': tc.get('crops_per_epoch'),
         'n_sw_loss_points': n_sw_loss_pts, 'n_sw_val_nb': int(n_val_nb),

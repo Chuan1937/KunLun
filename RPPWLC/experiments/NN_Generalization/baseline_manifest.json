@@ -1,0 +1,58 @@
+{
+  "frozen_at": "2026-09-24",
+  "current_best_online": 82.3,
+  "current_best_local_welllevel": 80.94,
+  "protocol": "D6 well-level GroupKFold(LogId), LOO thresholds, src/metric.py",
+  "champion_recipe": "outputs/BEST_METHOD.md (S2d + boundary snap)",
+  "submissions": {
+    "champion_03": {
+      "dir": "outputs/submissions/03_s2d_cons_sel_est83.3",
+      "online_score": 82.3,
+      "local_welllevel_oof": 80.94,
+      "result_zip_sha256": "db13e7c2a078edd8f530bfa4d11a78e6ae84fe6fe1a545a800bbae9d56a66423",
+      "result_zip_bytes": 1029191,
+      "result_json_sha256": "357f24dc810a7941b3b3a88b6ef6c991daf44c5b29d4d27a2c90a47464f20543",
+      "result_json_bytes": 6419593
+    },
+    "robust_02": {
+      "dir": "outputs/submissions/02_s2d_seedavg_est83.3",
+      "online_score": 82.19,
+      "local_welllevel_oof": 80.86,
+      "result_zip_sha256": "581a3732a667a3256d2d32e6792c665dba0633c20a768026c3950dec79ded6d8",
+      "result_zip_bytes": 1106685
+    },
+    "baseline_01_pure_gbm": {
+      "dir": "outputs/submissions/01_baseline_82.62",
+      "online_score": 82.62,
+      "local_welllevel_oof": null,
+      "result_zip_sha256": "c5222ccc89381399e17425114df72be746ab89c3cbd0cd1981b88c3071b45656",
+      "result_zip_bytes": 1090300
+    },
+    "r19_82_24": {
+      "dir": "outputs/submissions/03_r19_82.24",
+      "online_score": 82.24,
+      "local_welllevel_oof": null,
+      "result_zip_sha256": "9fdeb7d6d43311352f8d8650a9133063a3530f0c60033a4e95ff96037348e01e",
+      "result_zip_bytes": 1087208
+    }
+  },
+  "best_nn": {
+    "name": "R1413_sw_D (Time-MoE, sw_only, aug=off, seed=2026, window=1024, 60 ep)",
+    "oof": "experiments/R1413_sw_D/sw_oof.npz",
+    "fold_val_sw_nb": {
+      "0": 0.1902,
+      "1": 0.2052,
+      "2": 0.1909,
+      "3": 0.1787,
+      "4": 0.1707
+    },
+    "mean_val_sw_nb": 0.18714,
+    "role": "single NN used to judge whether training changes help"
+  },
+  "frozen_inputs": {
+    "folds": "folds/folds.csv",
+    "cleaning": "configs/data.yaml",
+    "rich_stats": "configs/rich_feat_stats.npz",
+    "cache": "cache/train_wells_rich (CACHE_VERSION=6)"
+  }
+}

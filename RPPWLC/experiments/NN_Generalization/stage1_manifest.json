@@ -1,0 +1,112 @@
+[
+  {
+    "run": "N0_rich_augon_f2_s2026",
+    "arm": "N0_rich_augon",
+    "fold": 2,
+    "seed": 2026,
+    "feature_subset": "rich",
+    "aug": "on",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug on --fold 2 --seed 2026 --feature-subset rich --exp NN_Generalization/runs/N0_rich_augon_f2_s2026",
+    "minutes": 8.3
+  },
+  {
+    "run": "N0_rich_augon_f2_s42",
+    "arm": "N0_rich_augon",
+    "fold": 2,
+    "seed": 42,
+    "feature_subset": "rich",
+    "aug": "on",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug on --fold 2 --seed 42 --feature-subset rich --exp NN_Generalization/runs/N0_rich_augon_f2_s42",
+    "minutes": 10.2
+  },
+  {
+    "run": "N1_rich_augoff_f2_s2026",
+    "arm": "N1_rich_augoff",
+    "fold": 2,
+    "seed": 2026,
+    "feature_subset": "rich",
+    "aug": "off",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug off --fold 2 --seed 2026 --feature-subset rich --exp NN_Generalization/runs/N1_rich_augoff_f2_s2026",
+    "minutes": 10.4
+  },
+  {
+    "run": "N1_rich_augoff_f2_s42",
+    "arm": "N1_rich_augoff",
+    "fold": 2,
+    "seed": 42,
+    "feature_subset": "rich",
+    "aug": "off",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug off --fold 2 --seed 42 --feature-subset rich --exp NN_Generalization/runs/N1_rich_augoff_f2_s42",
+    "minutes": 9.1
+  },
+  {
+    "run": "C_core_augoff_f2_s2026",
+    "arm": "C_core_augoff",
+    "fold": 2,
+    "seed": 2026,
+    "feature_subset": "core",
+    "aug": "off",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug off --fold 2 --seed 2026 --feature-subset core --exp NN_Generalization/runs/C_core_augoff_f2_s2026",
+    "minutes": 15.2
+  },
+  {
+    "run": "C_core_augoff_f2_s42",
+    "arm": "C_core_augoff",
+    "fold": 2,
+    "seed": 42,
+    "feature_subset": "core",
+    "aug": "off",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug off --fold 2 --seed 42 --feature-subset core --exp NN_Generalization/runs/C_core_augoff_f2_s42",
+    "minutes": 8.0
+  },
+  {
+    "run": "N2_core_missing_f2_s2026",
+    "arm": "N2_core_missing",
+    "fold": 2,
+    "seed": 2026,
+    "feature_subset": "core",
+    "aug": "missing",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug missing --fold 2 --seed 2026 --feature-subset core --exp NN_Generalization/runs/N2_core_missing_f2_s2026",
+    "minutes": 15.2
+  },
+  {
+    "run": "N2_core_missing_f2_s42",
+    "arm": "N2_core_missing",
+    "fold": 2,
+    "seed": 42,
+    "feature_subset": "core",
+    "aug": "missing",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug missing --fold 2 --seed 42 --feature-subset core --exp NN_Generalization/runs/N2_core_missing_f2_s42",
+    "minutes": 13.1
+  },
+  {
+    "run": "N3_core_noise_f2_s2026",
+    "arm": "N3_core_noise",
+    "fold": 2,
+    "seed": 2026,
+    "feature_subset": "core",
+    "aug": "noise",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug noise --fold 2 --seed 2026 --feature-subset core --exp NN_Generalization/runs/N3_core_noise_f2_s2026",
+    "minutes": 11.3
+  },
+  {
+    "run": "N3_core_noise_f2_s42",
+    "arm": "N3_core_noise",
+    "fold": 2,
+    "seed": 42,
+    "feature_subset": "core",
+    "aug": "noise",
+    "status": "ok",
+    "cmd": "/home/chuan/miniforge3/bin/python /home/chuan/code/KunLun/RPPWLC/scripts/train_sw.py --task sw_only --aug noise --fold 2 --seed 42 --feature-subset core --exp NN_Generalization/runs/N3_core_noise_f2_s42",
+    "minutes": 8.5
+  }
+]

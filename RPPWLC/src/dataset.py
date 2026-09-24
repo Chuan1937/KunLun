@@ -7,11 +7,47 @@ from torch.utils.data import Dataset
 import random
 
 
+BASE_CURVES = ['GR', 'PE', 'SP', 'CAL', 'AC', 'DEN', 'CNL', 'RXO', 'RT',
+               'DEVI', 'BIT']
+
+
+def _recompute_derived(x, channel_names):
+    """Recompute pointwise derived channels from the current base rows (in place).
+
+    Only the derived channels that are pure pointwise functions of base curves
+    are touched; this keeps base and derived mutually consistent after an
+    augmentation step.
+    """
+    idx = {n: i for i, n in enumerate(channel_names)}
+
+    def base(name):
+        return x[idx[name]] if name in idx else None
+
+    rt, rxo = base('RT'), base('RXO')
+    cal, bit = base('CAL'), base('BIT')
+    den, cnl = base('DEN'), base('CNL')
+    eps = 1e-6
+    if 'log_RT' in idx and rt is not None:
+        x[idx['log_RT']] = np.log1p(np.maximum(rt, 0))
+    if 'log_RXO' in idx and rxo is not None:
+        x[idx['log_RXO']] = np.log1p(np.maximum(rxo, 0))
+    if 'log_RT_RXO_ratio' in idx and rt is not None and rxo is not None:
+        x[idx['log_RT_RXO_ratio']] = np.log(
+            np.maximum(rt, eps) / np.maximum(rxo, eps))
+    if 'CAL_minus_BIT' in idx and cal is not None and bit is not None:
+        x[idx['CAL_minus_BIT']] = cal - bit
+    if 'DEN_x_CNL' in idx and den is not None and cnl is not None:
+        x[idx['DEN_x_CNL']] = den * cnl
+    return x
+
+
 class WellLogDataset(Dataset):
     """Training dataset: random crops from wells."""
 
     def __init__(self, wells, channel_names, window=2048, crops_per_epoch=2500,
-                 augment=True, aug_config=None, physical_indices=None):
+                 augment=True, aug_config=None, physical_indices=None,
+                 aug_mode='legacy', sample_interval=0.1, phys_ranges=None,
+                 noise_scale=None):
         self.wells = wells
         self.channel_names = channel_names
         self.window = window
@@ -19,6 +55,22 @@ class WellLogDataset(Dataset):
         self.augment = augment
         self.aug_config = aug_config or {}
         self.physical_indices = physical_indices
+        self.aug_mode = aug_mode
+        self.sample_interval = sample_interval
+        self.phys_ranges = phys_ranges or {}
+        self.noise_scale = noise_scale or {}
+        # index bookkeeping for consistent augmentation
+        self.idx = {n: i for i, n in enumerate(channel_names)}
+        self.base_idx = [self.idx[c] for c in BASE_CURVES if c in self.idx]
+        self.base_names = [c for c in BASE_CURVES if c in self.idx]
+        self.mask_idx = {c: self.idx[f'{c}_mask']
+                         for c in BASE_CURVES if f'{c}_mask' in self.idx}
+        # per-well fill value = median of the (already imputed) channel
+        self.fill = {}
+        for log_id, data in wells.items():
+            self.fill[log_id] = {c: float(np.nanmedian(data['channels'][c]))
+                                 for c in self.base_names
+                                 if c in data['channels']}
 
         # Build well list with valid lengths
         self.well_ids = []
@@ -73,9 +125,16 @@ class WellLogDataset(Dataset):
             channels.append(ch)
         x = np.stack(channels, axis=0).astype(np.float32)
 
-        # Augmentation (physical channels only)
+        # Augmentation
         if self.augment:
-            x = self._augment(x)
+            if self.aug_mode == 'legacy':
+                x = self._augment(x)
+            elif self.aug_mode == 'missing':
+                x = self._augment_missing(x, log_id)
+            elif self.aug_mode == 'noise':
+                x = self._augment_noise(x)
+            else:
+                raise ValueError(f'unknown aug_mode {self.aug_mode}')
 
         # Build targets, boundaries, valid masks
         targets = {}
@@ -143,6 +202,83 @@ class WellLogDataset(Dataset):
             mask_start = random.randint(0, L - mask_len)
             x[:, mask_start:mask_start + mask_len] = 0.0
 
+        return x
+
+    def _occlude(self, x, c, start, end, fill):
+        """Set one base curve's [start:end) to the imputation fill and mark the
+        observation mask. Derived channels are recomputed for consistency."""
+        i = self.idx[c]
+        x[i, start:end] = fill
+        # a single base curve may have no mask channel in a core subset
+        if c in self.mask_idx:
+            x[self.mask_idx[c], start:end] = 1.0
+        _recompute_derived(x, self.channel_names)
+
+    def _augment_missing(self, x, log_id):
+        """N2: consistent missingness augmentation.
+
+        Per window: with p=0.10 occlude a contiguous 0.5-2 m interval of one
+        base curve, or with p=0.05 occlude one base curve over the whole window
+        (mutually exclusive). Fill uses the well imputation value and the
+        observation mask is updated; derived channels are recomputed.
+        """
+        C, L = x.shape
+        fill_map = self.fill.get(log_id)
+        if not self.base_names or not fill_map:
+            return x
+        draw = random.random()
+        if draw >= 0.15:
+            return x
+        c = random.choice(self.base_names)
+        if c not in fill_map:
+            return x
+        fill = np.float32(fill_map[c])
+        if draw < 0.10:
+            seg_m = random.uniform(0.5, 2.0)
+            seg = int(round(seg_m / max(self.sample_interval, 1e-6)))
+            seg = max(1, min(seg, max(1, int(0.10 * L))))
+            start = random.randint(0, L - seg)
+            self._occlude(x, c, start, start + seg, fill)
+        else:
+            self._occlude(x, c, 0, L, fill)
+        return x
+
+    def _augment_noise(self, x):
+        """N3: weak, per-curve noise on observed values only.
+
+        Triggered with p=0.20; perturbs 1-2 base curves using training-well
+        per-curve scales; observed positions only (mask==0); derived channels
+        recomputed; values pushed outside the physical range are redrawn once
+        then clipped.
+        """
+        C, L = x.shape
+        if not self.base_names or random.random() >= 0.20:
+            return x
+        names = [c for c in self.base_names if c in self.noise_scale
+                 and self.noise_scale[c] > 0]
+        if not names:
+            return x
+        k = min(len(names), random.randint(1, 2))
+        for c in random.sample(names, k):
+            i = self.idx[c]
+            obs = (x[self.mask_idx[c]] < 0.5) if c in self.mask_idx \
+                else np.ones(L, dtype=bool)
+            if not obs.any():
+                continue
+            scale = float(self.noise_scale[c])
+            noise = np.random.normal(0, scale, L).astype(np.float32)
+            perturbed = x[i].copy()
+            perturbed[obs] = (perturbed[obs] + noise[obs]).astype(np.float32)
+            lo, hi = self.phys_ranges.get(c, (None, None))
+            if lo is not None:
+                bad = np.isfinite(perturbed) & ((perturbed < lo) | (perturbed > hi))
+                if bad.any():
+                    redraw = np.random.normal(0, scale, int(bad.sum())).astype(np.float32)
+                    perturbed[bad] = (x[i][bad] + redraw).astype(np.float32)
+                    bad2 = (perturbed < lo) | (perturbed > hi)
+                    perturbed[bad2] = np.clip(perturbed[bad2], lo, hi)
+            x[i] = perturbed
+        _recompute_derived(x, self.channel_names)
         return x
 
 
