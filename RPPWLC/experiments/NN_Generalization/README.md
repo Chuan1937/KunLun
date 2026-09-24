@@ -39,13 +39,16 @@ Failed runs are kept too.
 |---|---|---|---|
 | 0 | audit (`audit.md`), manifests, schema | — | done |
 | 1 | N0/N1 (legacy aug on/off) | 2 | done — **inert** |
-| 1 | N2 missing / N3 noise / core control | 2 | done — **negative** |
-| 1 | run-noise floor (3 repeats) | 2 | done — std ≈ 0.0097 val_sw_nb |
+| 1 | N2 missing / N3 noise (core) | 2 | done — **negative** |
+| 1 | run-noise floor | 2 | done — non-det std 0.0097 |
 | 2 | P1 masked-recon pretraining | 2 | done — recon worse than interp |
-| 2 | P0/P1/P2 fine-tune (raw input) | 2 | seed 2026 done — no gain; s42 pending |
+| 2 | P0/P1/P2 fine-tune (raw) | 2 | done — P1−P0 +0.005 (< noise); P2−P0 +0.009 |
+| + | determinism fix (`--deterministic`) | 2 | done — repeats identical |
+| + | M_off/M_missing/M_noise (mid 86ch) | 2 | done — missing −0.002 / noise −0.004 |
 
-**Outcome**: no augmentation and no pretraining arm beats the noise floor.
-Details in `stage1_report.md` / `stage2_report.md`. The champion (82.3) is unchanged.
+**Outcome**: no augmentation and no pretraining arm beats the seed band. Stage 3
+skipped (its prerequisites were not met). Champion 82.3 unchanged.
+See `FINAL_REPORT.md`.
 
 See `audit.md` §7–8 for why N2/N3 are implemented on a raw+derived feature
 variant (the 284 `ft_*` channels make the legacy 27-channel augmentation

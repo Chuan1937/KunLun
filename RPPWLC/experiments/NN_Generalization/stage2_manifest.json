@@ -14,5 +14,45 @@
     "seed": 2026,
     "status": "ok",
     "minutes": 18.8
+  },
+  {
+    "run": "P2_raw_f2_s2026",
+    "arm": "P2_raw_long",
+    "fold": 2,
+    "seed": 2026,
+    "status": "ok",
+    "minutes": 14.1
+  },
+  {
+    "run": "P1_raw_slow_f2_s2026",
+    "arm": "P1_raw_slow",
+    "fold": 2,
+    "seed": 2026,
+    "status": "ok",
+    "minutes": 17.2
+  },
+  {
+    "run": "P0_raw_f2_s42",
+    "arm": "P0_raw_rand",
+    "fold": 2,
+    "seed": 42,
+    "status": "ok",
+    "minutes": 10.8
+  },
+  {
+    "run": "P1_raw_f2_s42",
+    "arm": "P1_raw_pre",
+    "fold": 2,
+    "seed": 42,
+    "status": "ok",
+    "minutes": 15.4
+  },
+  {
+    "run": "P2_raw_f2_s42",
+    "arm": "P2_raw_long",
+    "fold": 2,
+    "seed": 42,
+    "status": "ok",
+    "minutes": 21.5
   }
 ]

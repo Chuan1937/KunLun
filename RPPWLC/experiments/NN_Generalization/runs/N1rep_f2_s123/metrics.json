@@ -1,0 +1,96 @@
+{
+  "experiment": "NN_Generalization/runs/N1rep_f2_s123",
+  "task": "sw_only",
+  "aug": "off",
+  "aug_mode": "legacy",
+  "feature_subset": "rich",
+  "n_channels": 370,
+  "noise_frac": 0.02,
+  "fold": 2,
+  "seed": 123,
+  "epochs": 60,
+  "window": 1024,
+  "crops_per_epoch": 3000,
+  "n_sw_loss_points": 164562,
+  "n_sw_val_nb": 40740,
+  "best_epoch": 16,
+  "best_val_sw_nb": 0.19899381032624033,
+  "val_sw_nb": 0.19899381032624033,
+  "train_sw_nb_subset": 0.25098847919796835,
+  "n_train_subset_wells": 16,
+  "val_sw_nb_gated_frozen_gate": 0.15211818917819045,
+  "frozen_thresholds": {
+    "POR": 0.24000000000000002,
+    "PERM": 0.395,
+    "SW": 0.15
+  },
+  "full_total_frozen_gate": 80.07639598342642,
+  "frozen_full_total_reference": 79.99354511422713,
+  "full_total_delta": 0.08285086919929086,
+  "acc": {
+    "POR": 0.7524833879827195,
+    "PERM": 0.892229657047577,
+    "SW": 0.750681609922276
+  },
+  "per_well_mean_delta": 0.014507059332522158,
+  "per_well_positive": 10,
+  "per_well_negative": 6,
+  "checkpoints": [
+    {
+      "epoch": 0,
+      "val_sw_nb": 0.12389847122918665
+    },
+    {
+      "epoch": 2,
+      "val_sw_nb": 0.14367025248061455
+    },
+    {
+      "epoch": 4,
+      "val_sw_nb": 0.1654553170772655
+    },
+    {
+      "epoch": 6,
+      "val_sw_nb": 0.16937321958206
+    },
+    {
+      "epoch": 8,
+      "val_sw_nb": 0.17542829614204403
+    },
+    {
+      "epoch": 10,
+      "val_sw_nb": 0.18255036222984755
+    },
+    {
+      "epoch": 12,
+      "val_sw_nb": 0.187883716114859
+    },
+    {
+      "epoch": 14,
+      "val_sw_nb": 0.19336630588115264
+    },
+    {
+      "epoch": 16,
+      "val_sw_nb": 0.19899381032624033
+    },
+    {
+      "epoch": 18,
+      "val_sw_nb": 0.19824378814475027
+    },
+    {
+      "epoch": 20,
+      "val_sw_nb": 0.19624011764335414
+    },
+    {
+      "epoch": 22,
+      "val_sw_nb": 0.19777477246374323
+    },
+    {
+      "epoch": 24,
+      "val_sw_nb": 0.19784013783735782
+    },
+    {
+      "epoch": 26,
+      "val_sw_nb": 0.1978662236150775
+    }
+  ]
+}
