@@ -1,0 +1,15 @@
+{
+  "_comment": "Example of the prediction output. The graded artefact is result.csv (columns 序号, 切片ID, 故障判断); this JSON mirrors it for readers who prefer a machine-readable sample.",
+  "columns": ["序号", "切片ID", "故障判断"],
+  "n_slices": 510,
+  "flag_fraction": 0.13,
+  "n_flagged": 66,
+  "rows": [
+    {"序号": 1, "切片ID": "test_001", "故障判断": 0},
+    {"序号": 2, "切片ID": "test_002", "故障判断": 0},
+    {"序号": 3, "切片ID": "test_003", "故障判断": 0},
+    {"序号": 87, "切片ID": "test_087", "故障判断": 1},
+    {"序号": 230, "切片ID": "test_230", "故障判断": 1},
+    {"序号": 510, "切片ID": "test_510", "故障判断": 0}
+  ]
+}

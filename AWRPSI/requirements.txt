@@ -1,0 +1,15 @@
+# Runtime environment for AWRPSI boiler-scaling early warning.
+# Verified with Python 3.13.11 on Linux (WSL2, CUDA 12.4).
+#
+# The prediction path needs only numpy / pandas / scipy / torch / joblib.
+# torch is used for the GPU nearest-neighbour search and transparently falls
+# back to CPU, so the submission also runs on a machine without a GPU.
+numpy==2.4.0
+pandas==2.3.3
+scipy==1.17.0
+scikit-learn==1.8.0
+torch==2.5.1
+joblib==1.5.3
+
+# Only needed to re-run training (train.py) or the cross-validation scripts.
+lightgbm==4.7.0

@@ -1,0 +1,63 @@
+# AWRPSI - heavy-oil steam-injection boiler scaling early warning
+#
+# All paths are resolved relative to the repository root.  `predict.py` reads the
+# trained artifact from models/scaling_risk_model.joblib; the values below are
+# the defaults baked into that artifact at training time and are repeated here
+# for documentation.  Nothing in this file is read at inference time except via
+# the artifact, so editing it never changes an already-trained model's output.
+
+# --- task contract ---------------------------------------------------------
+task:
+  window_hours: 96          # 1152 rows of 5-minute samples per slice
+  horizon_hours: 24         # positive when a fault falls in (slice_end, +24 h]
+  sample_minutes: 5
+  n_features: 21            # sensor channels, order fixed in src/awrpsi/config.py
+
+# --- data ------------------------------------------------------------------
+paths:
+  data_dir: data/data       # contains train/ and test/
+  fault_table: train/锅炉精准故障时刻.csv
+  train_series_glob: train/data/boiler_*.csv
+  test_slice_glob: test/test_*.csv
+  artifact: models/scaling_risk_model.joblib
+  result_csv: out/result.csv
+
+# --- label construction ----------------------------------------------------
+labels:
+  # Every device series is hard-truncated at its own first annotated fault:
+  # the statement forbids using any observation recorded after a fault.
+  truncate_at_first_fault: true
+  train_stride_rows: 12     # 1 h between consecutive training slice ends
+  healthy_guard_rows: 288   # a reference "healthy" window must be >24 h from any fault
+
+# --- novelty detector ------------------------------------------------------
+novelty:
+  # k-th nearest healthy-window distance in a PCA-whitened subspace of
+  # direction-agnostic channels.  Chosen over a fitted classifier: see reports/.
+  k: 1
+  n_components: 90
+  channel_prefixes:
+    - vol_std
+    - vol_rng
+    - absz_med
+    - tailfrac
+    - chg_
+    - shift3sig_
+    - moved_frac
+    - phys_bfp_excursion
+    - phys_bfp_nonzero
+    - phys_wall_flue_gap
+
+# --- decision --------------------------------------------------------------
+decision:
+  # Flag the top share of slices rather than applying an absolute threshold:
+  # flagging the top q share yields FPR ~= q whatever the test positive rate is.
+  # 0.12 is the leave-one-boiler-out optimum of the official score.
+  flag_fraction: 0.12
+  tau_grid: [0.01, 0.02, 0.03, 0.05, 0.10]   # statement does not publish tau
+
+# --- reproducibility -------------------------------------------------------
+reproducibility:
+  seed: 20260926
+  deterministic: true
+  requires_gpu: false       # CUDA is used when present, CPU otherwise

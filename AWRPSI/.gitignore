@@ -1,0 +1,12 @@
+# Extracted competition data (data.zip is tracked instead; it is the source of truth)
+data/
+
+# Derived feature cache: regenerate with `python scripts/build_dataset.py`
+cache/
+
+# Staging area for the submission archives; the archives themselves are kept
+dist/stage/
+
+__pycache__/
+*.py[codz]
+.DS_Store
