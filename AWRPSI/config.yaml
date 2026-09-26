@@ -36,6 +36,10 @@ novelty:
   # direction-agnostic channels.  Chosen over a fitted classifier: see reports/.
   k: 1
   n_components: 90
+  # Unobserved channels are dropped from the whitened projection, not imputed:
+  # see reports/experiments.md section 7 - imputation faithfully reconstructs a
+  # boiler's unfamiliarity and re-creates the layout bias it was meant to remove.
+  impute_missing: false
   channel_prefixes:
     - vol_std
     - vol_rng

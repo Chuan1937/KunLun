@@ -137,6 +137,22 @@ def rolling_slope(x: np.ndarray, size: int) -> np.ndarray:
     return np.einsum("ncs,s->nc", view, ramp) / denom
 
 
+def channel_availability(raw: np.ndarray, min_fraction: float = 0.5) -> np.ndarray:
+    """Per-slice mask of channels that are actually observed.
+
+    A channel is available when at least ``min_fraction`` of the slice's samples
+    carry a value.  Entirely-dead channels (the released test set contains
+    sensor layouts where 12 of 21 channels are missing for a whole boiler) carry
+    no evidence about scaling, and must be reported as "unknown" rather than as
+    "wildly abnormal".
+    """
+    raw = np.asarray(raw, dtype=np.float64)
+    if raw.ndim != 2:
+        raise ValueError(f"expected a (n_rows, n_channels) array, got {raw.shape}")
+    observed_fraction = np.isfinite(raw).mean(axis=0)  # per channel
+    return observed_fraction >= min_fraction
+
+
 def safe_scale(
     baseline_median: np.ndarray,
     baseline_std: np.ndarray,
@@ -300,7 +316,7 @@ class RollingFeatureExtractor:
     def __init__(self, window_rows: int = WINDOW_ROWS) -> None:
         self.window_rows = int(window_rows)
         self.baseline_offset = self.window_rows - _rows(BASELINE_HOURS)
-        self.feature_names = self._build_names()
+        self.feature_names, self.feature_channel = self._build_names()
         self._assert_names_match()
 
     # -- public API ---------------------------------------------------------
@@ -557,59 +573,87 @@ class RollingFeatureExtractor:
             ((sh_in_now - fep_now) / np.maximum(np.abs(fep_now) + eps, 1e-6))[:, None],
         ]
 
-    def _build_names(self) -> list[str]:
-        """Mirror :meth:`_features_batch` exactly, in order."""
+    def _build_names(self) -> tuple[list[str], np.ndarray]:
+        """Mirror :meth:`_features_batch` exactly, in order.
+
+        Also returns, per feature, the sensor channel it describes (``-1`` for the
+        channel-agnostic aggregates), which is what lets the caller mask out
+        features belonging to channels a given slice never observed.
+        """
         names: list[str] = []
+        owner: list[int] = []
+
+        def per_channel(tag: str) -> None:
+            for feature in FEATURES:
+                names.append(f"{tag}_{feature}")
+                owner.append(FEATURE_INDEX[feature])
+
+        def scalars(tag: str) -> None:
+            names.append(tag)
+            owner.append(-1)
+
         for h in RECENT_HOURS:
-            names += [f"z_med{h}h_{f}" for f in FEATURES]
-        names += [f"z_last_vs_base_{f}" for f in FEATURES]
-        names += [f"z_last_vs_3h_{f}" for f in FEATURES]
+            per_channel(f"z_med{h}h")
+        per_channel("z_last_vs_base")
+        per_channel("z_last_vs_3h")
         for h in VOLATILITY_HOURS:
-            names += [f"vol_std{h}h_{f}" for f in FEATURES]
-            names += [f"vol_rng{h}h_{f}" for f in FEATURES]
+            per_channel(f"vol_std{h}h")
+            per_channel(f"vol_rng{h}h")
         for h in TREND_HOURS:
-            names += [f"slope{h}h_{f}" for f in FEATURES]
-        names += [f"nan_frac_{f}" for f in FEATURES]
+            per_channel(f"slope{h}h")
+        per_channel("nan_frac")
         for h in STEP_HOURS:
-            names += [f"shift3sig_frac{h}h_{f}" for f in FEATURES]
-            names += [f"shift3sig_med{h}h_{f}" for f in FEATURES]
-        names += [f"moved_frac24h_{f}" for f in FEATURES]
-        names += [f"base_rel_{f}" for f in FEATURES]
-        names += [f"base_vol_{f}" for f in FEATURES]
-        names += [
-            "phys_wall_flue_gap", "phys_wall_flue_gap_base", "phys_wall_flue_gap_z",
-            "phys_wall_z6", "phys_wall_z24",
-            "phys_flue_z3", "phys_flue_z6", "phys_flue_z24",
-            "phys_bfp_z3", "phys_bfp_z6", "phys_bfp_nonzero", "phys_bfp_excursion",
-            "phys_rad_dp_z", "phys_rad_dp_ratio", "phys_rad_dp_ratio_delta",
-            "phys_conv_eff_z", "phys_conv_z24",
-            "phys_superheat_z", "phys_superheat_z24",
-            "phys_pump_head_z", "phys_pump_head_delta",
-            "phys_steam_gas_ratio_z",
-            "phys_opp_z6", "phys_pot_z6", "phys_sod_z6",
-            "phys_gas_z6", "phys_fwf_z6", "phys_ett_z6",
-            "phys_steam_press_margin", "phys_sh_press_margin",
-        ]
+            per_channel(f"shift3sig_frac{h}h")
+            per_channel(f"shift3sig_med{h}h")
+        per_channel("moved_frac24h")
+        per_channel("base_rel")
+        per_channel("base_vol")
+        scalars("phys_wall_flue_gap")
+        scalars("phys_wall_flue_gap_base")
+        scalars("phys_wall_flue_gap_z")
+        scalars("phys_wall_z6")
+        scalars("phys_wall_z24")
+        scalars("phys_flue_z3")
+        scalars("phys_flue_z6")
+        scalars("phys_flue_z24")
+        scalars("phys_bfp_z3")
+        scalars("phys_bfp_z6")
+        scalars("phys_bfp_nonzero")
+        scalars("phys_bfp_excursion")
+        scalars("phys_rad_dp_z")
+        scalars("phys_rad_dp_ratio")
+        scalars("phys_rad_dp_ratio_delta")
+        scalars("phys_conv_eff_z")
+        scalars("phys_conv_z24")
+        scalars("phys_superheat_z")
+        scalars("phys_superheat_z24")
+        scalars("phys_pump_head_z")
+        scalars("phys_pump_head_delta")
+        scalars("phys_steam_gas_ratio_z")
+        scalars("phys_opp_z6")
+        scalars("phys_pot_z6")
+        scalars("phys_sod_z6")
+        scalars("phys_gas_z6")
+        scalars("phys_fwf_z6")
+        scalars("phys_ett_z6")
+        scalars("phys_steam_press_margin")
+        scalars("phys_sh_press_margin")
         for h in RECENT_HOURS:
-            names += [f"absz_med{h}h_{f}" for f in FEATURES]
-        names += [
-            "chg_absz_mean_over_channels",
-            "chg_absz_max_over_channels",
-            "chg_frac_channels_absz_gt1",
-            "chg_frac_channels_absz_gt3",
-        ]
+            per_channel(f"absz_med{h}h")
+        scalars("chg_absz_mean_over_channels")
+        scalars("chg_absz_max_over_channels")
+        scalars("chg_frac_channels_absz_gt1")
+        scalars("chg_frac_channels_absz_gt3")
         for h in TAIL_HOURS:
-            names += [f"tailfrac{h}h_{f}" for f in FEATURES]
-            names += [
-                f"chg_tailfrac{h}h_mean",
-                f"chg_frac_channels_tail{h}h_gt10pct",
-            ]
+            per_channel(f"tailfrac{h}h")
+            scalars(f"chg_tailfrac{h}h_mean")
+            scalars(f"chg_frac_channels_tail{h}h_gt10pct")
         for h in SHORT_BASELINE_RECENT_HOURS:
-            names += [f"zshort_med{h}h_{f}" for f in FEATURES]
+            per_channel(f"zshort_med{h}h")
         for h in TREND_QUALITY_HOURS:
-            names += [f"trendr{h}h_{f}" for f in FEATURES]
-            names += [f"trendr2_{h}h_{f}" for f in FEATURES]
-        return names
+            per_channel(f"trendr{h}h")
+            per_channel(f"trendr2_{h}h")
+        return names, np.asarray(owner, dtype=np.int32)
 
 
 def os_cpu_count() -> int:

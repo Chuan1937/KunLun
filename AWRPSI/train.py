@@ -92,6 +92,7 @@ def main() -> int:
     model = ScalingRiskModel(
         feature_names=list(extractor.feature_names),
         columns=default_columns(extractor.feature_names),
+        feature_channel=extractor.feature_channel,
         k=args.k,
         n_components=args.n_components,
         flag_fraction=args.flag_fraction,

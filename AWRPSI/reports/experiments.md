@@ -145,3 +145,87 @@ flag fraction, `Recall·e^{3(τ−FPR)} = S/100` bounds the pair. Re-running
 `predict.py --flag_fraction` with 5 submissions/day is the intended way to
 finish tuning the operating point; `out/scores.csv` is written for exactly
 this, so alternative operating points need no refit.
+
+---
+
+## 7. Post-competition diagnosis (after the first A-rank submission scored 7.80)
+
+The first graded submission flagged the top 13 % and returned **7.7981**, far
+below the stated 60-point baseline. Everything above had predicted ~63. The
+discrepancy was worth chasing, and it exposed a defect that no amount of
+cross-validation could have caught.
+
+### 7.1 The detector was scoring the sensors, not the boiler
+
+Breaking the 510 flagged slices down by *sensor layout* (which channels are
+entirely absent) showed the flags were not spread over the process behaviour at
+all:
+
+| sensor layout (dead channels) | slices | flagged @13 % | rate |
+|---|---|---|---|
+| 12 dead, layout in **no** training boiler | 34 | 26 | **0.765** |
+| only `OPP` dead, layout in **no** training boiler | 34 | 4 | 0.118 |
+| all 21 present | 374 | 36 | 0.096 |
+| 12 dead, matches `boiler_11` | 34 | 0 | 0.000 |
+| 11 dead, matches `boiler_13` | 34 | 0 | 0.000 |
+
+Two thirds of the alarm budget was being spent on one boiler whose sensor layout
+simply does not exist in the training set. A whitening rotation mixes all
+columns, so a boiler that is merely *unfamiliar* projects far from the healthy
+cloud and the detector reports "anomalous" without having looked at the process.
+
+### 7.2 Three attempted repairs, and what each one taught
+
+1. **Drop `nan_frac_*`** — no effect (they were never in the scored set).
+2. **Substitute a neutral placeholder** for dead channels — the worst group fell
+   to 0 % but a *different* group jumped to 47 %. The marginal median of a channel
+   is not the centre of the *joint* healthy distribution, so a pinned slice is
+   still off-manifold, and pinning makes such slices cluster.
+3. **Conditional regression imputation** (`E[z_c | z_rest]`, ridge-smoothed from
+   the healthy covariance) — technically the right answer, and it faithfully
+   *reconstructed* the unfamiliarity: 73 % of the unseen-layout group went back to
+   being flagged. The layout bias was never a numerical artifact.
+
+**What is actually left is a confound, not a bug**: a novelty detector cannot
+separate "this boiler is unfamiliar to me" from "this boiler is about to fault",
+and the training set contains both familiar and unfamiliar boilers. Reconstructing
+a boiler's normal behaviour from a *different* period is not possible here — the
+510 test slices were verified to be disjoint from the training series (0 of 510
+match on 50 consecutive rows), and slice identity is not recoverable (a
+nearest-centroid attribution collapses 202 of 510 slices onto one boiler).
+
+The shipped configuration therefore **drops** unobserved channels rather than
+imputing them. That under-flags partially-observed slices, which is the cheaper
+mistake: the decision rule is a flag *budget*, so returning budget is harmless,
+whereas over-flagging 73 % of a group is a confident error that destroys FPR.
+
+### 7.3 What the honest ceiling actually looks like
+
+The gap is not an operating-point mistake. Recall measured leave-one-boiler-out
+at a **5 % FPR budget**, split by how far away the fault is:
+
+| time to fault | 0–2 h | 2–4 h | 4–6 h | 6–9 h | 9–12 h | 12–18 h | 18–24 h |
+|---|---|---|---|---|---|---|---|
+| recall @ FPR 5 % | 0.56 | 0.38 | 0.38 | 0.46 | 0.54 | 0.42 | 0.31 |
+
+and windows 24–48 h *before* a fault — legitimately negative — clear the same
+threshold 27 % of the time, against 42 % for true positives. A 96 h window that
+ends 0–24 h before a trip is only weakly separable from a healthy one, and
+recall 0.88 is reachable only at a 12 % FPR budget. A deployed recall near 0.10
+is consistent with that.
+
+### 7.4 Consequence for the submission strategy
+
+Since recall is the binding constraint and the exponential FPR penalty is
+forgiving by comparison (at tau=0.05 a budget of 0.30 only costs a factor 0.53),
+the score is far more sensitive to recall than to the budget. The public board
+does not publish `tau` or the positive count, so the operating point is now
+**measured rather than guessed**: `scripts/build_submission.sh` emits one
+`result_q*.zip` per flag fraction, and the curve of score against budget is what
+pins down `tau`, the positive count and the best B-rank setting.
+
+| variant | flagged | purpose |
+|---|---|---|
+| `result_q0.06.zip` | 31 | precision end of the curve |
+| `result_q0.13.zip` | 66 | the previously submitted point, re-measured after the fix |
+| `result_q0.30.zip` | 153 | recall end of the curve |

@@ -24,7 +24,7 @@ sys.path.insert(0, str(HERE / "src"))
 
 from awrpsi.config import WINDOW_ROWS  # noqa: E402
 from awrpsi.data import load_test_slices  # noqa: E402
-from awrpsi.features import RollingFeatureExtractor  # noqa: E402
+from awrpsi.features import RollingFeatureExtractor, channel_availability  # noqa: E402
 from awrpsi.pipeline import ScalingRiskModel, flag_by_fraction  # noqa: E402
 
 DEFAULT_MODEL = HERE / "models" / "scaling_risk_model.joblib"
@@ -94,7 +94,8 @@ def main() -> int:
         )
 
     features = featurize_slices(values, model, args.n_jobs)
-    scores = model.novelty_.score(features) if model.linear_weight <= 0 else model.score(features)
+    available = np.stack([channel_availability(values[i]) for i in range(values.shape[0])])
+    scores = model.score(features, available)
     fraction = args.flag_fraction if args.flag_fraction is not None else model.flag_fraction
     flags = flag_by_fraction(scores, fraction)
 

@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import WINDOW_ROWS
-from .disturbance import NoveltyScore, direction_agnostic_mask
+from .disturbance import NoveltyScore, change_mask, direction_agnostic_mask
 from .model import Winsorizer, make_logreg, save_artifact
 
 ARTIFACT_VERSION = "1.1.0"
@@ -69,6 +69,8 @@ class ScalingRiskModel:
     k: int = DEFAULT_K
     n_components: int = DEFAULT_COMPONENTS
     flag_fraction: float = DEFAULT_FLAG_FRACTION
+    feature_channel: np.ndarray | None = None
+    neutral_: np.ndarray | None = None
     novelty_: NoveltyScore | None = None
     winsorizer_: Winsorizer | None = None
     linear_: object | None = None
@@ -95,9 +97,19 @@ class ScalingRiskModel:
             columns=self.columns,
             n_components=self.n_components,
             k=self.k,
+            feature_channel=self.feature_channel,
         ).fit(x[healthy])
         self.metadata["n_reference"] = int(healthy.sum())
         self.metadata["n_fit_rows"] = int(x.shape[0])
+        # Per-feature neutral level: what an unobserved channel looks like.  The
+        # released test set contains boilers with 12 of 21 channels dead, a
+        # layout absent from training; without this the dead channels would read
+        # as "wildly abnormal" purely because of *which* sensors are missing, and
+        # the detector would rank that whole group at the top.
+        self.neutral_ = np.median(x[healthy], axis=0).astype(np.float64)
+        if self.feature_channel is not None:
+            self.novelty_.feature_channel_ = self.feature_channel
+            self.metadata["n_channel_scoped_features"] = int((self.feature_channel >= 0).sum())
 
         if linear_columns and linear_weight > 0:
             cols = list(linear_columns)
@@ -114,12 +126,21 @@ class ScalingRiskModel:
             self.linear_weight = float(linear_weight)
         return self
 
+    @staticmethod
+    def check_availability(x: np.ndarray, available: np.ndarray | None) -> None:
+        if available is None:
+            return
+        available = np.atleast_2d(np.asarray(available, dtype=bool))
+        if available.shape[0] != x.shape[0]:
+            raise ValueError("availability rows do not match the feature rows")
+
     # -- scoring ------------------------------------------------------------
-    def score(self, x: np.ndarray) -> np.ndarray:
+    def score(self, x: np.ndarray, available: np.ndarray | None = None) -> np.ndarray:
         """Higher means more likely to be followed by a scaling fault."""
         if self.novelty_ is None:
             raise RuntimeError("ScalingRiskModel.score called before fit")
-        score = self.novelty_.score(x)
+        self.check_availability(x, available)
+        score = self.novelty_.score(x, available=available)
         if self.linear_ is not None and self.linear_weight > 0:
             linear = self.linear_.predict_proba(
                 self.winsorizer_.transform(x[:, self.linear_columns]) * self.linear_signs
@@ -127,9 +148,11 @@ class ScalingRiskModel:
             score = _rank01(score) + self.linear_weight * _rank01(linear)
         return score
 
-    def predict(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def predict(
+        self, x: np.ndarray, available: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Return ``(scores, flags)`` using the fixed flag fraction."""
-        scores = self.score(x)
+        scores = self.score(x, available)
         flags = flag_by_fraction(scores, self.flag_fraction)
         return scores, flags
 
@@ -147,8 +170,12 @@ class ScalingRiskModel:
                 "k": self.k,
                 "n_components": self.n_components,
                 "flag_fraction": self.flag_fraction,
+                "feature_channel": self.feature_channel,
+                "neutral": self.neutral_,
                 "rank_table": self.novelty_.table_,
                 "pca_mean": self.novelty_.mean_,
+                "pca_spread": self.novelty_.spread_,
+                "smoother": self.novelty_.smoother_,
                 "pca_components": self.novelty_.components_,
                 "reference": self.novelty_.reference_,
                 "winsorizer": self.winsorizer_.to_dict() if self.winsorizer_ else None,
@@ -172,6 +199,7 @@ class ScalingRiskModel:
         model = cls(
             feature_names=list(blob["feature_names"]),
             columns=list(blob["columns"]),
+            feature_channel=blob.get("feature_channel"),
             k=int(blob["k"]),
             n_components=int(blob["n_components"]),
             flag_fraction=float(blob["flag_fraction"]),
@@ -181,6 +209,9 @@ class ScalingRiskModel:
         )
         novelty.table_ = blob["rank_table"]
         novelty.mean_ = blob["pca_mean"]
+        novelty.spread_ = blob.get("pca_spread")
+        novelty.smoother_ = blob.get("smoother")
+        novelty.feature_channel_ = model.feature_channel
         novelty.components_ = blob["pca_components"]
         novelty.reference_ = blob["reference"]
         model.novelty_ = novelty
@@ -190,6 +221,7 @@ class ScalingRiskModel:
         model.linear_columns = list(blob.get("linear_columns") or [])
         model.linear_signs = blob.get("linear_signs")
         model.linear_weight = float(blob.get("linear_weight") or 0.0)
+        model.neutral_ = blob.get("neutral")
         model.metadata = dict(blob.get("metadata") or {})
         return model
 
@@ -217,4 +249,11 @@ def flag_by_fraction(scores: np.ndarray, fraction: float) -> np.ndarray:
 
 
 def default_columns(feature_names: list[str]) -> list[int]:
-    return np.flatnonzero(direction_agnostic_mask(feature_names)).tolist()
+    """Columns the shipped detector scores.
+
+    The intersection of "direction-agnostic" and "belongs to the disturbance
+    families" so that level/trend columns, which add no ranking power, cannot
+    dilute the whitened subspace.
+    """
+    mask = direction_agnostic_mask(feature_names) & change_mask(feature_names)
+    return np.flatnonzero(mask).tolist()
