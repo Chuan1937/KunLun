@@ -281,16 +281,28 @@ def backtest(ds, args):
     end = ds["labels"].PROD_DATE.max()
     results = []
     selected = None
+    target = Path(args.work_dir)
+    target.mkdir(parents=True, exist_ok=True)
     for name, origin in (("calibration", end-pd.Timedelta(days=2*args.horizon)),
                          ("audit", end-pd.Timedelta(days=args.horizon))):
         y, q, short, long, prior, hold = validate_at_origin(ds, origin, args)
+        np.savez_compressed(
+            target/f"val_{name}.npz", y=y, posterior=q,
+            short=np.asarray([]) if short is None else short,
+            long=np.asarray([]) if long is None else long,
+            prior=prior,
+            group=hold.WELL_GROUP_NAME.to_numpy(),
+            date=hold.PROD_DATE.dt.strftime("%Y-%m-%d").to_numpy(),
+            indicator=hold.PROD_INDICATOR.to_numpy())
         if name == "calibration":
+            p_short = q[:, :4].sum(axis=1)
             selected = {"fixed": select_bias(y, q, prior, official_score),
                         "em": select_bias(y, q, prior, official_score,
                                           decision=em_decision)}
             if short is not None:
                 from scoring import select_threshold_decision
-                selected["threshold"] = select_threshold_decision(y, q, short)
+                selected["threshold"] = select_threshold_decision(
+                    y, p_short, short)
         # report every decoder on every window; audit remains read-only
         for tag, decision in (("fixed", decide), ("em", em_decision)):
             bias = selected[tag]["bias"]
@@ -302,8 +314,8 @@ def backtest(ds, args):
             print(f"[v3] {name}:{tag} {metrics}", flush=True)
         if "threshold" in selected and short is not None:
             dec = selected["threshold"]
-            actions = threshold_decision(q, short, dec["threshold"],
-                                         dec["long_value"])
+            actions = threshold_decision(q[:, :4].sum(axis=1), short,
+                                         dec["threshold"], dec["long_value"])
             metrics = official_score(y, actions)
             results.append(dict(window=name, decoder="threshold",
                                 origin=str(origin.date()), n=len(y),

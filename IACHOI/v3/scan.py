@@ -182,6 +182,8 @@ def ablate(args):
     end = labels.PROD_DATE.max()
     results = []
     decisions = {}
+    wd = Path(args.work_dir)
+    wd.mkdir(parents=True, exist_ok=True)
     signals = build_all_signals(ds) if args.with_v2_features else None
     for name, origin in (("calibration", end - pd.Timedelta(days=2*args.horizon)),
                          ("audit", end - pd.Timedelta(days=args.horizon))):
@@ -262,15 +264,18 @@ def ablate(args):
                             origin=str(origin.date()), n=len(y_val),
                             bidirectional=args.bidirectional,
                             **official_score(y_val, pred46)))
-        np.savez_compressed(
-            Path(args.work_dir) / f"scan_preds_{name}.npz",
-            y=y_val, p_short=p, pred_short=s, pred_long=l, posterior=post,
-            threshold=dec["threshold"], long_value=dec["long_value"],
-            bias=bias, prior=prior)
         for r in results[-2:]:
             print(f"[scan] {r['window']:12s} {r['strategy']:10s} "
                   f"score={r['score']:.3f} acc={r['segment_accuracy']:.3f} "
                   f"mae=({r['short_mae']:.2f},{r['long_mae']:.2f})", flush=True)
+        np.savez_compressed(
+            wd / f"scan_preds_{name}.npz",
+            y=y_val, p_short=p, pred_short=s, pred_long=l, posterior=post,
+            threshold=dec["threshold"], long_value=dec["long_value"],
+            bias=bias, prior=prior,
+            group=hold.WELL_GROUP_NAME.to_numpy(),
+            date=hold.PROD_DATE.dt.strftime("%Y-%m-%d").to_numpy(),
+            indicator=hold.PROD_INDICATOR.to_numpy())
     wd = Path(args.work_dir)
     wd.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(results).to_csv(wd / "scan_ablation.csv", index=False)
