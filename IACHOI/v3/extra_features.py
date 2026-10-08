@@ -76,6 +76,97 @@ def _label_dynamics(dates, values, origin, target):
     return out
 
 
+def add_graph2_features(x, queries, labels, ds, *, hops=2):
+    """Compact cross-group label-change features (P3 ablation).
+
+    Only origin-gated label information is used: neighbour change counts and
+    recency in the window <= origin, weighted by shared-well counts; optional
+    second-hop consensus. Raw activity stays causal via the query day.
+    """
+    q = queries.reset_index(drop=True)
+    pairs = ds["info"][["WELL_GROUP_NAME", "WELL_NAME"]].drop_duplicates()
+    shared = pairs.groupby("WELL_NAME").WELL_GROUP_NAME.apply(
+        lambda s: sorted(set(s)))
+    weights = {}
+    neighbours = {}
+    for g, sub in pairs.groupby("WELL_GROUP_NAME"):
+        cnt = {}
+        for well in sub.WELL_NAME:
+            for ng in shared[well]:
+                if ng != g:
+                    cnt[ng] = cnt.get(ng, 0) + 1
+        neighbours[str(g)] = sorted(cnt)
+        weights[str(g)] = {str(k): float(v) for k, v in cnt.items()}
+
+    cache = _series_cache(labels)
+    change_cache = {}
+
+    def change_days(g, ind):
+        key = (str(g), str(ind))
+        if key in change_cache:
+            return change_cache[key]
+        dates, values = cache.get(key, (None, None))
+        if dates is None or len(values) < 2:
+            change_cache[key] = np.empty(0, dtype="datetime64[D]")
+            return change_cache[key]
+        seg = values <= 3
+        idx = np.flatnonzero(np.diff(seg.astype(int)) != 0) + 1
+        change_cache[key] = dates[idx]
+        return change_cache[key]
+
+    out = []
+    for r in q.itertuples(index=False):
+        g = str(r.WELL_GROUP_NAME)
+        ind = str(r.PROD_INDICATOR)
+        od = day(r.origin)
+        nb = neighbours.get(g, [])
+        wmap = weights.get(g, {})
+        tot_w = sum(wmap.values()) or 1.0
+        c14 = c30 = 0.0
+        last_age = np.nan
+        short_mass = 0.0
+        wsum = 0.0
+        g2_short, g2_w = 0.0, 0.0
+        for ng in nb:
+            w = wmap[ng]
+            cd = change_days(ng, ind)
+            cut = np.searchsorted(cd, od, side="right")
+            within30 = cd[:cut][cd[:cut] >= od - np.timedelta64(30, "D")]
+            within14 = within30[within30 >= od - np.timedelta64(14, "D")]
+            c30 += w * len(within30)
+            c14 += w * len(within14)
+            if cut:
+                age = (od - cd[cut - 1]) / np.timedelta64(1, "D")
+                last_age = age if np.isnan(last_age) else min(last_age, age)
+            dates, values = cache.get((ng, ind), (None, None))
+            if dates is not None:
+                c2 = np.searchsorted(dates, od, side="right")
+                if c2:
+                    short_mass += w * float(values[c2 - 1] <= 3)
+                    wsum += w
+            if hops >= 2:
+                for g2 in neighbours.get(ng, []):
+                    if g2 == g:
+                        continue
+                    d2, v2 = cache.get((g2, ind), (None, None))
+                    if d2 is None:
+                        continue
+                    c3 = np.searchsorted(d2, od, side="right")
+                    if c3:
+                        g2_short += w * float(v2[c3 - 1] <= 3)
+                        g2_w += w
+        out.append(dict(
+            ga_nb_change14_w=c14 / tot_w,
+            ga_nb_change30_w=c30 / tot_w,
+            ga_nb_min_change_age=last_age if not np.isnan(last_age) else 999.0,
+            ga_nb_short_mass=short_mass / max(wsum, 1e-9),
+            ga_nb2_short_mass=g2_short / max(g2_w, 1e-9),
+            ga_nb_count=float(len(nb))))
+    add = pd.DataFrame(out)
+    x = pd.concat([x.reset_index(drop=True), add], axis=1)
+    return x
+
+
 def neighbour_map(info):
     """group -> sorted neighbour group names sharing >=1 well."""
     pairs = info[["WELL_GROUP_NAME", "WELL_NAME"]].drop_duplicates()
