@@ -29,6 +29,8 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--alphas", nargs="+", type=float,
                     default=[0.0, 0.3, 1.0])
+    ap.add_argument("--rounds", type=int, default=1,
+                    help="additional self-training rounds after round 1")
     ap.add_argument("--thr", type=float, default=0.40)
     ap.add_argument("--long", type=int, default=4)
     args = ap.parse_args()
@@ -107,14 +109,25 @@ def main():
     # pseudo-labels = current decisions (segment + values from heads)
     pseudo = np.where(p >= args.thr, np.rint(s).clip(0, 3), 4).astype(int)
     x_all = __import__("pandas").concat([xt, xv], ignore_index=True)
-    y_all = np.concatenate([y_train, pseudo])
-    for alpha in args.alphas:
-        w = np.concatenate([np.ones(len(xt)), np.full(len(xv), alpha)])
-        p2, s2, l2 = fit_predict(x_all, y_all, w, xv)
-        m2 = official_score(y_val, threshold_decision(p2, s2, args.thr, args.long))
-        print(f"selftrain alpha={alpha}: audit={m2['score']:.2f} "
-              f"acc={m2['segment_accuracy']:.4f} "
-              f"mae=({m2['short_mae']:.2f},{m2['long_mae']:.2f})")
+    y_train_base = y_train
+    for rnd in range(1, max(1, args.rounds) + 1):
+        y_all = np.concatenate([y_train_base, pseudo])
+        best_alpha = None
+        for alpha in args.alphas:
+            w = np.concatenate([np.ones(len(xt)), np.full(len(xv), alpha)])
+            p2, s2, l2 = fit_predict(x_all, y_all, w, xv)
+            m2 = official_score(y_val, threshold_decision(p2, s2, args.thr,
+                                                          args.long))
+            print(f"round{rnd+1} alpha={alpha}: audit={m2['score']:.2f} "
+                  f"acc={m2['segment_accuracy']:.4f} "
+                  f"mae=({m2['short_mae']:.2f},{m2['long_mae']:.2f})",
+                  flush=True)
+            if best_alpha is None or m2["score"] > best_alpha[0]:
+                best_alpha = (m2["score"], alpha, p2, s2)
+        # next round's pseudo labels come from the chosen alpha's decisions
+        alpha = best_alpha[1]
+        p, s = best_alpha[2], best_alpha[3]
+        pseudo = np.where(p >= args.thr, np.rint(s).clip(0, 3), 4).astype(int)
 
 
 if __name__ == "__main__":
