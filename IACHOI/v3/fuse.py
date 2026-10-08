@@ -21,8 +21,12 @@ def load_predictions(work_dir, window):
     for name in (f"val_{window}.npz", f"scan_preds_{window}.npz"):
         path = work / name
         if path.exists():
-            z = np.load(path, allow_pickle=False)
+            z = np.load(path, allow_pickle=True)
             out = {k: z[k] for k in z.files}
+            if "pred_short" not in out and "short" in out:
+                out["pred_short"] = out["short"]
+            if "pred_long" not in out and "long" in out:
+                out["pred_long"] = out["long"]
             if "p_short" not in out:
                 out["p_short"] = out["posterior"][:, :4].sum(axis=1)
             if "pred_short" not in out or out["pred_short"].size == 0:
@@ -37,6 +41,10 @@ def keys_of(pred):
 
 
 def align_to(base, other):
+    if "group" not in other:
+        if not np.array_equal(np.asarray(base["y"]), np.asarray(other["y"])):
+            raise ValueError("keyless source has a different row order")
+        return np.arange(len(base["y"]))
     idx = {k: i for i, k in enumerate(keys_of(base))}
     if len(idx) != len(base["y"]):
         raise ValueError("duplicate keys in base predictions")
@@ -60,6 +68,10 @@ def main():
                 print("[fuse] skip", exc)
         if len(sources) < 2:
             raise ValueError("need at least two prediction sources")
+        keyed = [s for s in sources if "group" in s[1]]
+        if keyed:
+            sources.remove(keyed[0])
+            sources.insert(0, keyed[0])
         base = sources[0][1]
         y = base["y"].astype(int)
 

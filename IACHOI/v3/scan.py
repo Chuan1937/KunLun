@@ -274,7 +274,7 @@ def ablate(args):
             threshold=dec["threshold"], long_value=dec["long_value"],
             bias=bias, prior=prior,
             group=hold.WELL_GROUP_NAME.to_numpy(),
-            date=hold.PROD_DATE.dt.strftime("%Y-%m-%d").to_numpy(),
+            date=hold.PROD_DATE.dt.strftime("%Y-%m-%d").to_numpy(dtype=str),
             indicator=hold.PROD_INDICATOR.to_numpy())
     wd = Path(args.work_dir)
     wd.mkdir(parents=True, exist_ok=True)

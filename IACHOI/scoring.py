@@ -98,17 +98,34 @@ def threshold_decision(p_short, pred_short, thr=0.35, long_value=6):
     return np.where(p >= float(thr), s, v).astype(int)
 
 
-def select_threshold_decision(y, p_short, pred_short):
-    """Select (threshold, long_value) on a chronological validation window."""
+def select_threshold_decision(y, p_short, pred_short, pred_long=None):
+    """Select (threshold, long_value) on a chronological validation window.
+
+    The long segment contains values 4..45 with an interior mode near 28
+    (verified on train/cal/audit/recent46 windows). Constants must therefore
+    cover the whole range, not only the small long values used by early V2
+    experiments. Passing pred_long additionally tries the regressed long value
+    (reported with long_value=-1).
+    """
     y = np.asarray(y, int)
+    candidates = list(range(4, 46, 2)) + [45]
     rows = []
     for thr in np.arange(0.15, 0.76, 0.05):
-        for long_value in (4, 6, 8, 12):
+        for long_value in candidates:
             pred = threshold_decision(p_short, pred_short, thr, long_value)
             met = official_score(y, pred)
             rows.append((met["score"], round(float(thr), 3), int(long_value), met))
+    if pred_long is not None:
+        long_vals = np.clip(np.rint(np.asarray(pred_long, float)), 4, 45).astype(int)
+        s = np.rint(np.asarray(pred_short, float)).clip(0, 3).astype(int)
+        p = np.asarray(p_short, float)
+        for thr in np.arange(0.15, 0.76, 0.05):
+            pred = np.where(p >= float(thr), s, long_vals).astype(int)
+            met = official_score(y, pred)
+            rows.append((met["score"], round(float(thr), 3), -1, met))
     rows.sort(key=lambda x: x[0], reverse=True)
     best = rows[0]
     return dict(threshold=best[1], long_value=best[2], validation_score=best[3],
+                use_long_head=bool(best[2] == -1),
                 top_candidates=[dict(score=round(r[0], 4), threshold=r[1],
                                      long_value=r[2]) for r in rows[:10]])

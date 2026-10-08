@@ -277,6 +277,18 @@ def validate_at_origin(ds, origin, args):
     return y, posterior, short, long, float(prior), hold
 
 
+def threshold_actions(p_short, pred_short, pred_long, dec):
+    """Apply the calibration-selected threshold rule, optionally with the
+    regressed long value (dec['use_long_head'])."""
+    p = np.asarray(p_short, float)
+    s = np.rint(np.asarray(pred_short, float)).clip(0, 3).astype(int)
+    if dec.get("use_long_head") and pred_long is not None:
+        v = np.clip(np.rint(np.asarray(pred_long, float)), 4, 45).astype(int)
+    else:
+        v = np.full(len(p), int(dec["long_value"]), dtype=int)
+    return np.where(p >= float(dec["threshold"]), s, v).astype(int)
+
+
 def backtest(ds, args):
     end = ds["labels"].PROD_DATE.max()
     results = []
@@ -292,7 +304,7 @@ def backtest(ds, args):
             long=np.asarray([]) if long is None else long,
             prior=prior,
             group=hold.WELL_GROUP_NAME.to_numpy(),
-            date=hold.PROD_DATE.dt.strftime("%Y-%m-%d").to_numpy(),
+            date=hold.PROD_DATE.dt.strftime("%Y-%m-%d").to_numpy(dtype=str),
             indicator=hold.PROD_INDICATOR.to_numpy())
         if name == "calibration":
             p_short = q[:, :4].sum(axis=1)
@@ -302,7 +314,7 @@ def backtest(ds, args):
             if short is not None:
                 from scoring import select_threshold_decision
                 selected["threshold"] = select_threshold_decision(
-                    y, p_short, short)
+                    y, p_short, short, pred_long=long)
         # report every decoder on every window; audit remains read-only
         for tag, decision in (("fixed", decide), ("em", em_decision)):
             bias = selected[tag]["bias"]
@@ -314,8 +326,7 @@ def backtest(ds, args):
             print(f"[v3] {name}:{tag} {metrics}", flush=True)
         if "threshold" in selected and short is not None:
             dec = selected["threshold"]
-            actions = threshold_decision(q[:, :4].sum(axis=1), short,
-                                         dec["threshold"], dec["long_value"])
+            actions = threshold_actions(q[:, :4].sum(axis=1), short, long, dec)
             metrics = official_score(y, actions)
             results.append(dict(window=name, decoder="threshold",
                                 origin=str(origin.date()), n=len(y),
@@ -355,8 +366,10 @@ def final_train(ds, args):
                 decoder = args.decision
             bias = float(rec[decoder]["bias"])
             if decoder == "threshold":
-                threshold_params = dict(threshold=float(rec["threshold"]["threshold"]),
-                                        long_value=int(rec["threshold"]["long_value"]))
+                threshold_params = dict(
+                    threshold=float(rec["threshold"]["threshold"]),
+                    long_value=int(rec["threshold"]["long_value"]),
+                    use_long_head=bool(rec["threshold"].get("use_long_head", False)))
             print(f"[v3] decoder={decoder} bias={bias} candidates={candidates}",
                   flush=True)
         else:
@@ -432,9 +445,13 @@ def predict_with_checkpoint(data_dir, checkpoint, output, batch_size=256,
     decoder = meta.get("decoder", "fixed")
     if decoder == "threshold" and short is not None:
         tp = meta.get("threshold") or {}
-        values = threshold_decision(posterior, short,
-                                    tp.get("threshold", 0.35),
-                                    tp.get("long_value", 6))
+        if tp.get("use_long_head"):
+            values = threshold_actions(posterior[:, :4].sum(axis=1), short,
+                                       long, tp)
+        else:
+            values = threshold_decision(posterior[:, :4].sum(axis=1), short,
+                                        tp.get("threshold", 0.35),
+                                        tp.get("long_value", 6))
     elif decoder == "em":
         values = decide_em(posterior, meta["prior_short"], meta["bias"])[0]
     else:
