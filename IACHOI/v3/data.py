@@ -93,7 +93,7 @@ class SignalStore:
                 except KeyError:
                     pass
             a = a.reindex(columns=INPUT_COLUMNS)
-            x = a.apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float32)
+            x = a.apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float32, copy=True)
             m = np.isfinite(x).astype(np.float32)
             for col in FLOWS:
                 x[:, col] = np.sign(x[:, col]) * np.log1p(np.abs(x[:, col]))
