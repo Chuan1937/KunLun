@@ -191,6 +191,7 @@ def pack(args):
         if not path.exists():
             raise FileNotFoundError(f"Missing {path}; run train and predict first")
     with zipfile.ZipFile(out / "submission_code.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(root / "v3" / "SUBMISSION_README.md", arcname="README.md")
         z.write(root / "v3" / "entrypoint_scan.py", arcname="predict.py")
         for name in ("features.py", "scoring.py"):
             z.write(root / name, arcname=name)
