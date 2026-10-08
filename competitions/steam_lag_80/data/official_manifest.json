@@ -1,0 +1,64 @@
+{
+  "description": "Official competition data.zip; raw CSVs not tracked in Git; only data fingerprints and schema metadata here",
+  "archive": "data.zip",
+  "sha256": "b996a1062379a16021139aea35128e1db92285ed7abde9dd420e2545a5a5eef8",
+  "files": {
+    "train/optimal_lag_days.csv": {
+      "rows": 37625,
+      "groups": 108,
+      "start_date": "2025-03-20",
+      "end_date": "2026-02-28",
+      "columns": [
+        "WELL_GROUP_NAME",
+        "PROD_DATE",
+        "INJ_INDICATOR",
+        "PROD_INDICATOR",
+        "OPTIMAL_LAG_DAYS"
+      ]
+    },
+    "test/test_optimal_lag_days.csv": {
+      "rows": 11020,
+      "groups": 33,
+      "start_date": "2026-03-01",
+      "end_date": "2026-05-31",
+      "columns": [
+        "WELL_GROUP_NAME",
+        "PROD_DATE",
+        "INJ_INDICATOR",
+        "PROD_INDICATOR",
+        "OPTIMAL_LAG_DAYS"
+      ]
+    },
+    "train/well_inj_data.csv": {
+      "rows": 56280,
+      "groups": 108
+    },
+    "train/well_prod_data.csv": {
+      "rows": 80443,
+      "groups": 112
+    },
+    "train/well_group_info.csv": {
+      "rows": 540,
+      "groups": 112
+    },
+    "test/well_inj_data.csv": {
+      "rows": 4408,
+      "groups": 42
+    },
+    "test/well_prod_data.csv": {
+      "rows": 14996,
+      "groups": 112
+    },
+    "test/well_group_info.csv": {
+      "rows": 540,
+      "groups": 112
+    }
+  },
+  "observations": [
+    "The train data has irregular monthly labels before late 2025 and dense daily labels from November onward.",
+    "The test set contains 33 groups; 32 overlap group names seen in train.",
+    "The test labels are empty; do not train on future target values.",
+    "0-3 day labels make up 47.36% of training rows.",
+    "The manifest is metadata, NOT actual source CSV rows."
+  ]
+}
