@@ -1,0 +1,61 @@
+"""Small two-stream temporal Transformer with explicit 0..45-day lag profile."""
+import torch
+from torch import nn
+import torch.nn.functional as F
+
+
+class DualStreamLagTransformer(nn.Module):
+    def __init__(self, dim=96, heads=4, depth=2, dropout=0.10, patches=16):
+        super().__init__()
+        if dim % heads:
+            raise ValueError("dim must be divisible by heads")
+        self.inj_patch = nn.Conv1d(8, dim, kernel_size=8, stride=8)
+        self.prod_patch = nn.Conv1d(10, dim, kernel_size=8, stride=8)
+        self.positional = nn.Parameter(torch.randn(1, patches, dim) * 0.02)
+        layer_args = dict(d_model=dim, nhead=heads, dim_feedforward=dim * 3,
+                          batch_first=True, dropout=dropout, norm_first=True)
+        self.inj_encoder = nn.TransformerEncoder(
+            nn.TransformerEncoderLayer(**layer_args), num_layers=depth)
+        self.prod_encoder = nn.TransformerEncoder(
+            nn.TransformerEncoderLayer(**layer_args), num_layers=depth)
+        self.cross_attn = nn.MultiheadAttention(dim, heads, dropout=dropout,
+                                                batch_first=True)
+        self.indicator = nn.Embedding(5, dim)
+        self.group = nn.Embedding(2048, dim)
+        self.history = nn.Sequential(nn.Linear(7, dim), nn.GELU(),
+                                     nn.LayerNorm(dim))
+        self.lag = nn.Sequential(nn.LayerNorm(46), nn.Linear(46, dim),
+                                 nn.GELU(), nn.Linear(dim, dim))
+        self.query_attention = nn.MultiheadAttention(dim, heads, batch_first=True)
+        self.output = nn.Sequential(nn.LayerNorm(dim * 3),
+            nn.Linear(dim * 3, dim * 2), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(dim * 2, 46))
+
+    def forward(self, sequence, lag_corr, history, indicator, group):
+        """sequence [B,128,18]; lag_corr [B,46]; output [B,46]."""
+        if sequence.ndim != 3 or sequence.size(1) != 128 or sequence.size(2) != 18:
+            raise ValueError("Expected [batch,128,18] raw values plus masks")
+        inj_cols = [0, 1, 2, 3, 9, 10, 11, 12]
+        prod_cols = [4, 5, 6, 7, 8, 13, 14, 15, 16, 17]
+        inj = self.inj_patch(sequence[:, :, inj_cols].transpose(1, 2)).transpose(1, 2)
+        prod = self.prod_patch(sequence[:, :, prod_cols].transpose(1, 2)).transpose(1, 2)
+        inj = self.inj_encoder(inj + self.positional)
+        prod = self.prod_encoder(prod + self.positional)
+        cross, _ = self.cross_attn(prod, inj, inj, need_weights=False)
+        joint = prod + cross
+        query = (self.indicator(indicator) + self.group(group) +
+                 self.history(history) + self.lag(lag_corr)).unsqueeze(1)
+        attended, _ = self.query_attention(query, joint, joint, need_weights=False)
+        h = torch.cat([attended[:, 0], joint.mean(1), query[:, 0]], dim=1)
+        return self.output(h)
+
+
+def ordinal_loss(logits, target, short_weight=0.5, ordinal_weight=0.15):
+    """Categorical posterior loss + short/long auxiliary + ordinal expectation."""
+    ce = F.cross_entropy(logits, target.long())
+    p = logits.softmax(dim=-1)
+    p_short = p[:, :4].sum(1).clamp(1e-5, 1 - 1e-5)
+    binary = F.binary_cross_entropy(p_short, (target <= 3).float())
+    index = torch.arange(46, device=logits.device).float()
+    mae = ((p * (index[None, :] - target[:, None]).abs()).sum(1) / 45).mean()
+    return ce + short_weight * binary + ordinal_weight * mae
