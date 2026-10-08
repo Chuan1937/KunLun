@@ -41,6 +41,30 @@ def decide(posterior, prior_short=0.48, bias=0.0):
                           bias=bias).argmax(axis=1).astype(np.int16)
 
 
+def decide_em(posterior, prior_short=0.48, bias=0.0, iters=8):
+    """Self-consistent expected-score decoder.
+
+    The contest score normalizes short/long MAE by the *true* number of
+    short/long rows. With unlabeled test data the best available estimate is
+    the model's own expected count ``sum_i P_i(short)``. We iterate that
+    estimate (EM style): decisions change the expected counts only through the
+    posterior, which is fixed, so we recompute the effective prior each round
+    and stop when it stabilizes. No hidden labels are used.
+    """
+    q = calibrate_short_logodds(posterior, bias)
+    prior = float(np.clip(prior_short, 0.1, 0.9))
+    actions = None
+    for _ in range(max(1, int(iters))):
+        p_short = float(np.clip(q[:, :4].sum(axis=1).mean(), 0.05, 0.95))
+        if abs(p_short - prior) < 1e-4:
+            prior = p_short
+            break
+        prior = p_short
+    actions = utility_matrix(q, prior_short=prior, bias=0.0).argmax(
+        axis=1).astype(np.int16)
+    return actions, float(prior)
+
+
 def select_bias(labels, posterior, prior_short, metric):
     """Called only on calibration (NOT audit) predictions and labels."""
     options = {}

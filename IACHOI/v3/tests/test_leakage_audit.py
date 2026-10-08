@@ -323,6 +323,23 @@ def test_decoder_simplex_and_routing():
         calibrate_short_logodds(np.full((2, 46), -1.0))
 
 
+def test_decide_em_adapts_to_posterior_base_rate():
+    from v3.decoder import decide_em
+    # every row clearly short -> EM prior ~1.0 and all actions short
+    p_short = np.full((50, 46), 1e-6)
+    p_short[:, 1] = 1.0
+    d, prior = decide_em(p_short, prior_short=0.48)
+    assert prior > 0.9
+    assert (d <= 3).all()
+    # ambiguous posteriors: EM prior should equal the posterior short mass
+    p_mix = np.full((10, 46), 1e-6)
+    p_mix[:6, 2] = 1.0
+    p_mix[6:, 20] = 1.0
+    d2, prior2 = decide_em(p_mix, prior_short=0.2)
+    assert prior2 == pytest.approx(0.6, abs=1e-3)
+    assert (d2[:6] <= 3).all() and (d2[6:] >= 4).all()
+
+
 def test_group_hash_stable_and_bounded():
     from v3.data import group_hash
     a = group_hash("G112")
