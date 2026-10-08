@@ -37,6 +37,23 @@ def _raw_store(ds, cutoff):
     return SignalStore(data)
 
 
+def _design(store, signals, norm, q, *, horizon, allow_future, labels,
+            with_v2):
+    """One shared feature-matrix builder for training, self-training and test."""
+    x = build_features(q, store, norm, horizon=horizon,
+                       allow_future=allow_future)
+    if with_v2:
+        b = feature_matrix(q, signals, labels)
+        x = pd.concat([b.reset_index(drop=True), x.reset_index(drop=True)],
+                      axis=1)
+    h = attach_history(q, labels)
+    for col in ("hist_last", "hist_mean", "hist_recent_mean",
+                "hist_short_fraction", "hist_recent_short_fraction",
+                "forecast_day"):
+        x[col] = h[col].to_numpy()
+    return x
+
+
 def train(args):
     from run import training_queries  # only needed for training, not inference
     ds = read_dataset(args.data_dir, need_test=False)
@@ -48,32 +65,70 @@ def train(args):
     qtrain = training_queries(labels, origin, args.horizon, args.max_rows)
     raw_train = _raw_store(ds, origin)
     norm = raw_train.normalizer(origin)
-    xt = build_features(qtrain, raw_train, norm, horizon=args.horizon,
-                        allow_future=args.bidirectional)
-    if args.with_v2_features:
-        btr = feature_matrix(qtrain, signals, labels)
-        xt = pd.concat([btr.reset_index(drop=True), xt.reset_index(drop=True)], axis=1)
+    xt = _design(raw_train, signals, norm, qtrain, horizon=args.horizon,
+                 allow_future=args.bidirectional, labels=labels,
+                 with_v2=args.with_v2_features)
     if getattr(args, "r2_features", False):
         from v3.extra_features import add_r2_features
         xt = add_r2_features(xt, qtrain, labels, ds)
-    ht = attach_history(qtrain, labels)
-    for col in ("hist_last", "hist_mean", "hist_recent_mean",
-                "hist_short_fraction", "hist_recent_short_fraction",
-                "forecast_day"):
-        xt[col] = ht[col].to_numpy()
     y = qtrain.OPTIMAL_LAG_DAYS.to_numpy(int)
     print(f"[final] training rows={len(xt)} features={xt.shape[1]}", flush=True)
 
-    members = []
-    for seed in args.seeds:
-        bundle = fit_xgb_heads(xt, y, trees=args.trees, threads=args.threads,
-                               seed=seed, device=args.device)
+    def refit(x_tr, y_tr, weight, tag):
+        bundles = []
+        for seed in args.seeds:
+            bundle = fit_xgb_heads(x_tr, y_tr, trees=args.trees,
+                                   threads=args.threads, seed=seed,
+                                   device=args.device, depth=args.depth,
+                                   sample_weight=weight)
+            bundles.append(bundle)
+            print(f"[final] {tag} seed {seed}", flush=True)
+        return bundles
+
+    bundles = refit(xt, y, None, "trained")
+
+    alpha = float(getattr(args, "selftrain_alpha", 0.0) or 0.0)
+    if alpha > 0:
+        # transductive self-training on the official test rows: raw features
+        # only, pseudo-labels from the round-1 ensemble decisions; no labels
+        # from the test period exist or are used.
+        template = ds["target_raw"].copy()
+        q_test = template.copy()
+        q_test["PROD_DATE"] = pd.to_datetime(q_test.PROD_DATE).dt.normalize()
+        q_test["origin"] = origin
+        raw_test = _raw_store(ds, origin + pd.Timedelta(days=args.horizon))
+        xv = _design(raw_test, signals, norm, q_test, horizon=args.horizon,
+                     allow_future=args.bidirectional, labels=labels,
+                     with_v2=args.with_v2_features)
+        if getattr(args, "r2_features", False):
+            from v3.extra_features import add_r2_features
+            xv = add_r2_features(xv, q_test, labels, ds)
+        ps, ss = [], []
+        for bundle in bundles:
+            p, s, _ = predict_xgb_heads(bundle, xv)
+            ps.append(p)
+            ss.append(s)
+        p_mean = np.mean(ps, axis=0)
+        s_mean = np.mean(ss, axis=0)
+        dec = None
+        if args.decision_json:
+            dec = json.loads(Path(args.decision_json).read_text(
+                encoding="utf8")).get("scan3")
+        thr = float(dec["threshold"]) if dec else 0.35
+        pseudo = np.where(p_mean >= thr,
+                          np.rint(s_mean).clip(0, 3), 4).astype(int)
+        x_all = pd.concat([xt, xv], ignore_index=True)
+        y_all = np.concatenate([y, pseudo])
+        w = np.concatenate([np.ones(len(xt)), np.full(len(xv), alpha)])
+        print(f"[final] self-training rows={len(xv)} alpha={alpha}", flush=True)
+        bundles = refit(x_all, y_all, w, "selftrained")
+        xt = x_all
+
+    for bundle, seed in zip(bundles, args.seeds):
         for tag in ("clf", "short", "long"):
             path = work / "models" / f"{tag}_{seed}.ubj"
             path.parent.mkdir(parents=True, exist_ok=True)
             bundle[tag].save_model(str(path))
-        members.append(seed)
-        print(f"[final] trained seed {seed}", flush=True)
     if args.multiclass:
         mc = fit_xgb_multiclass(xt, y, trees=max(150, args.trees // 2),
                                 threads=args.threads, seed=args.seeds[0],
@@ -83,7 +138,9 @@ def train(args):
                 bidirectional=bool(args.bidirectional),
                 with_v2_features=bool(args.with_v2_features),
                 r2_features=bool(getattr(args, "r2_features", False)),
+                self_train_alpha=alpha,
                 seeds=list(args.seeds), trees=int(args.trees),
+                depth=int(getattr(args, "depth", 5)),
                 features=list(map(str, xt.columns)),
                 norm_mu=norm[0].tolist(), norm_scale=norm[1].tolist(),
                 multiclass=bool(args.multiclass),
@@ -141,19 +198,12 @@ def infer_test(data_dir, work):
     norm = (np.asarray(meta["norm_mu"], np.float32),
             np.asarray(meta["norm_scale"], np.float32))
     raw_test = _raw_store(ds, origin + pd.Timedelta(days=meta["horizon"]))
-    xv = build_features(q, raw_test, norm, horizon=meta["horizon"],
-                        allow_future=meta["bidirectional"])
-    if meta["with_v2_features"]:
-        bva = feature_matrix(q, signals, labels)
-        xv = pd.concat([bva.reset_index(drop=True), xv.reset_index(drop=True)], axis=1)
+    xv = _design(raw_test, signals, norm, q, horizon=meta["horizon"],
+                 allow_future=meta["bidirectional"], labels=labels,
+                 with_v2=meta["with_v2_features"])
     if meta.get("r2_features"):
         from v3.extra_features import add_r2_features
         xv = add_r2_features(xv, q, labels, ds)
-    hv = attach_history(q, labels)
-    for col in ("hist_last", "hist_mean", "hist_recent_mean",
-                "hist_short_fraction", "hist_recent_short_fraction",
-                "forecast_day"):
-        xv[col] = hv[col].to_numpy()
     xv = xv.reindex(columns=meta["features"])
     bundles = _load_heads(work, meta["seeds"])
     ps, ss, ls = [], [], []
@@ -237,6 +287,9 @@ def main():
                     help="decision.json from the matching v3.scan backtest run")
     ap.add_argument("--seeds", nargs="+", type=int, default=[42, 52, 62])
     ap.add_argument("--trees", type=int, default=400)
+    ap.add_argument("--depth", type=int, default=5)
+    ap.add_argument("--selftrain-alpha", type=float, default=0.0,
+                    help="Weight of raw-feature test rows with round-1 pseudo-labels during a second training round")
     ap.add_argument("--threads", type=int, default=16)
     ap.add_argument("--horizon", type=int, default=92)
     ap.add_argument("--max-rows", type=int, default=70000)

@@ -153,7 +153,8 @@ def fit_multiclass(x, y, *, trees, threads, seed):
     return model
 
 
-def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda", depth=5):
+def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda", depth=5,
+                  sample_weight=None):
     """Same three heads as the V2 protocol, trained on GPU with XGBoost."""
     import xgboost as xgb
     x = np.asarray(x, dtype=np.float32)
@@ -166,9 +167,13 @@ def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda", depth=5):
     clf = xgb.XGBClassifier(objective="binary:logistic", **common)
     sh = xgb.XGBRegressor(objective="reg:absoluteerror", **common)
     lo = xgb.XGBRegressor(objective="reg:absoluteerror", **common)
-    clf.fit(x, cls)
-    sh.fit(x[cls == 1], y[cls == 1])
-    lo.fit(x[cls == 0], y[cls == 0])
+    clf.fit(x, cls, sample_weight=sample_weight)
+    m = cls == 1
+    sh.fit(x[m], y[m], sample_weight=None if sample_weight is None
+           else sample_weight[m])
+    mlo = ~m
+    lo.fit(x[mlo], y[mlo], sample_weight=None if sample_weight is None
+           else sample_weight[mlo])
     return dict(clf=clf, short=sh, long=lo, features=list(range(x.shape[1])))
 
 
