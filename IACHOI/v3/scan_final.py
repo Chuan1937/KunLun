@@ -1,0 +1,232 @@
+"""P6: train the final lag-scan GBDT on all usable labels and predict the test set.
+
+Usage:
+  python -m v3.scan_final train   --data-dir ./data --work-dir runs_final --seeds 42 52 62
+  python -m v3.scan_final predict --data-dir ./data --work-dir runs_final
+  python -m v3.scan_final pack    --work-dir runs_final
+
+The model uses the validated scan protocol: causal V2 features (optional) plus
+bidirectional lag profiles and event features; the decision rule is the
+threshold+regression rule selected on the calibration window by
+``v3.scan --engine xgb`` (stored in the companion backtest work dir).
+
+No labels from the test period exist and none are used.
+"""
+from __future__ import annotations
+import argparse
+import json
+import shutil
+import zipfile
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+
+from features import read_dataset, attach_history, build_all_signals
+from run import training_queries, feature_matrix
+from scoring import threshold_decision
+from v3.data import SignalStore
+from v3.scan import build_features, fit_xgb_heads, predict_xgb_heads, fit_xgb_multiclass
+from v3.train import threshold_actions
+
+
+def _raw_store(ds, cutoff):
+    data = {**ds}
+    for k in ("inj", "prod"):
+        data[k] = ds[k][ds[k].PROD_DATE <= pd.Timestamp(cutoff)].copy()
+    return SignalStore(data)
+
+
+def train(args):
+    ds = read_dataset(args.data_dir, need_test=False)
+    labels = ds["labels"]
+    origin = labels.PROD_DATE.max()
+    work = Path(args.work_dir)
+    work.mkdir(parents=True, exist_ok=True)
+    signals = build_all_signals(ds) if args.with_v2_features else None
+    qtrain = training_queries(labels, origin, args.horizon, args.max_rows)
+    raw_train = _raw_store(ds, origin)
+    norm = raw_train.normalizer(origin)
+    xt = build_features(qtrain, raw_train, norm, horizon=args.horizon,
+                        allow_future=args.bidirectional)
+    if args.with_v2_features:
+        btr = feature_matrix(qtrain, signals, labels)
+        xt = pd.concat([btr.reset_index(drop=True), xt.reset_index(drop=True)], axis=1)
+    ht = attach_history(qtrain, labels)
+    for col in ("hist_last", "hist_mean", "hist_recent_mean",
+                "hist_short_fraction", "hist_recent_short_fraction",
+                "forecast_day"):
+        xt[col] = ht[col].to_numpy()
+    y = qtrain.OPTIMAL_LAG_DAYS.to_numpy(int)
+    print(f"[final] training rows={len(xt)} features={xt.shape[1]}", flush=True)
+
+    members = []
+    for seed in args.seeds:
+        bundle = fit_xgb_heads(xt, y, trees=args.trees, threads=args.threads,
+                               seed=seed, device=args.device)
+        for tag in ("clf", "short", "long"):
+            path = work / "models" / f"{tag}_{seed}.ubj"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            bundle[tag].save_model(str(path))
+        members.append(seed)
+        print(f"[final] trained seed {seed}", flush=True)
+    if args.multiclass:
+        mc = fit_xgb_multiclass(xt, y, trees=max(150, args.trees // 2),
+                                threads=args.threads, seed=args.seeds[0],
+                                device=args.device)
+        mc.save_model(str(work / "models" / "multiclass.ubj"))
+    meta = dict(origin=str(origin.date()), horizon=args.horizon,
+                bidirectional=bool(args.bidirectional),
+                with_v2_features=bool(args.with_v2_features),
+                seeds=list(args.seeds), trees=int(args.trees),
+                features=list(map(str, xt.columns)),
+                norm_mu=norm[0].tolist(), norm_scale=norm[1].tolist(),
+                multiclass=bool(args.multiclass),
+                decision=json.loads(Path(args.decision_json).read_text(
+                    encoding="utf8")) if args.decision_json else None)
+    (work / "model_meta.json").write_text(
+        json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf8")
+    print("[final] saved models and metadata to", work, flush=True)
+
+
+def _load_heads(work, seeds):
+    from xgboost import XGBClassifier, XGBRegressor
+    bundles = []
+    for seed in seeds:
+        clf = XGBClassifier(); clf.load_model(str(work / "models" / f"clf_{seed}.ubj"))
+        sh = XGBRegressor(); sh.load_model(str(work / "models" / f"short_{seed}.ubj"))
+        lo = XGBRegressor(); lo.load_model(str(work / "models" / f"long_{seed}.ubj"))
+        bundles.append((clf, sh, lo))
+    return bundles
+
+
+def infer_test(data_dir, work):
+    """Shared inference core; returns (template, values, extras)."""
+    ds = read_dataset(data_dir, need_test=True)
+    labels = ds["labels"]
+    origin = labels.PROD_DATE.max()
+    work = Path(work)
+    meta = json.loads((work / "model_meta.json").read_text(encoding="utf8"))
+    if pd.Timestamp(meta["origin"]) != origin:
+        raise ValueError("Model origin does not match this dataset")
+    template = ds["target_raw"].copy()
+    q = template.copy()
+    q["PROD_DATE"] = pd.to_datetime(q.PROD_DATE).dt.normalize()
+    q["origin"] = origin
+    if (q.PROD_DATE <= origin).any():
+        raise ValueError("Test targets must be after the training cutoff")
+    signals = build_all_signals(ds) if meta["with_v2_features"] else None
+    norm = (np.asarray(meta["norm_mu"], np.float32),
+            np.asarray(meta["norm_scale"], np.float32))
+    raw_test = _raw_store(ds, origin + pd.Timedelta(days=meta["horizon"]))
+    xv = build_features(q, raw_test, norm, horizon=meta["horizon"],
+                        allow_future=meta["bidirectional"])
+    if meta["with_v2_features"]:
+        bva = feature_matrix(q, signals, labels)
+        xv = pd.concat([bva.reset_index(drop=True), xv.reset_index(drop=True)], axis=1)
+    hv = attach_history(q, labels)
+    for col in ("hist_last", "hist_mean", "hist_recent_mean",
+                "hist_short_fraction", "hist_recent_short_fraction",
+                "forecast_day"):
+        xv[col] = hv[col].to_numpy()
+    xv = xv.reindex(columns=meta["features"])
+    bundles = _load_heads(work, meta["seeds"])
+    ps, ss, ls = [], [], []
+    for clf, sh, lo in bundles:
+        ps.append(clf.predict_proba(xv)[:, 1])
+        ss.append(sh.predict(xv))
+        ls.append(lo.predict(xv))
+    p = np.clip(np.mean(ps, axis=0), 0.001, 0.999)
+    s = np.clip(np.mean(ss, axis=0), 0, 3)
+    l = np.clip(np.mean(ls, axis=0), 4, 45)
+    dec = meta["decision"]["scan3"] if meta["decision"] else None
+    if dec and dec.get("use_long_head"):
+        values = threshold_actions(p, s, l, dec)
+    elif dec:
+        values = threshold_decision(p, s, dec["threshold"], dec["long_value"])
+    else:
+        raise ValueError("No calibration decision stored; refuse to guess")
+    if len(values) != 11020:
+        raise ValueError(f"Expected 11020 predictions, got {len(values)}")
+    extras = dict(p_short=p, pred_short=s, pred_long=l,
+                  groups=q.WELL_GROUP_NAME.to_numpy(),
+                  dates=q.PROD_DATE.to_numpy(dtype=str),
+                  indicators=q.PROD_INDICATOR.to_numpy())
+    return template, values, extras
+
+
+def predict_to_file(data_dir, work, output):
+    template, values, extras = infer_test(data_dir, work)
+    result = template.copy()
+    result["OPTIMAL_LAG_DAYS"] = values.astype(int)
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    result.to_csv(output, index=False, encoding="utf-8-sig",
+                  lineterminator="\r\n")
+    print(f"[final] wrote {len(result)} predictions to {output}", flush=True)
+    return output, extras
+
+
+def predict(args):
+    work = Path(args.work_dir)
+    out = work / "submission"
+    out.mkdir(parents=True, exist_ok=True)
+    _, extras = predict_to_file(args.data_dir, work,
+                                out / "test_optimal_lag_days.csv")
+    import joblib
+    joblib.dump(extras, out / "test_predictions.joblib", compress=3)
+    with zipfile.ZipFile(out / "result.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(out / "test_optimal_lag_days.csv",
+                arcname="test_optimal_lag_days.csv")
+
+
+def pack(args):
+    work = Path(args.work_dir)
+    out = work / "submission"
+    root = Path(__file__).resolve().parents[1]
+    required = [out / "test_optimal_lag_days.csv", work / "model_meta.json",
+                work / "models"]
+    for path in required:
+        if not path.exists():
+            raise FileNotFoundError(f"Missing {path}; run train and predict first")
+    with zipfile.ZipFile(out / "submission_code.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(root / "v3" / "entrypoint_scan.py", arcname="predict.py")
+        for name in ("features.py", "scoring.py"):
+            z.write(root / name, arcname=name)
+        z.write(root / "v3" / "requirements-scan.txt", arcname="requirements.txt")
+        for name in ("__init__.py", "data.py", "scan.py", "scan_final.py"):
+            z.write(root / "v3" / name, arcname="v3/" + name)
+        z.write(work / "model_meta.json", arcname="model_meta.json")
+        for f in sorted((work / "models").glob("*.ubj")):
+            z.write(f, arcname="models/" + f.name)
+    print("[final] packed", out / "submission_code.zip", flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("action", choices=["train", "predict", "pack"])
+    ap.add_argument("--data-dir", default="./data")
+    ap.add_argument("--work-dir", default="./runs_final_scan")
+    ap.add_argument("--decision-json", default=None,
+                    help="decision.json from the matching v3.scan backtest run")
+    ap.add_argument("--seeds", nargs="+", type=int, default=[42, 52, 62])
+    ap.add_argument("--trees", type=int, default=400)
+    ap.add_argument("--threads", type=int, default=16)
+    ap.add_argument("--horizon", type=int, default=92)
+    ap.add_argument("--max-rows", type=int, default=70000)
+    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--bidirectional", action="store_true")
+    ap.add_argument("--with-v2-features", action="store_true")
+    ap.add_argument("--multiclass", action="store_true")
+    args = ap.parse_args()
+    if args.action == "train":
+        train(args)
+    elif args.action == "predict":
+        predict(args)
+    else:
+        pack(args)
+
+
+if __name__ == "__main__":
+    main()
