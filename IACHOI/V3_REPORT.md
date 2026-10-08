@@ -85,12 +85,11 @@
 
 两窗口综合（92 天 vs 46 天）：因果 58.41/60.35，双向 57.64/61.27；双向在短窗略优、因果在长窗略优，平均分几乎相同（59.38 vs 59.46）。最终选择**因果模式**：既在两窗口都稳定超过 V2（+2.4~+3.2），又完全规避“未来原始观测可用性”的规则解释风险。
 
-提交件（服务器绝对路径，**最终版 R3：3 种子 + 联合阈值 + 自训练**）：
-- `/polaris/home/hexc/code/KunLun/IACHOI/runs_v3_agent/final_scan_causal_v3/submission/result.zip`
-- `/polaris/home/hexc/code/KunLun/IACHOI/runs_v3_agent/final_scan_causal_v3/submission/submission_code.zip`
-- 验证报告：同目录 `verification.json`；**独立解压复现 SHA256**：`e9bd1db8a561ba60e6fcfd419f675e114975b7b95a2df24f4513605f5867f63e`（提交 CSV 与独立运行生成 CSV 完全一致；11,020 行、模板顺序一致、整数 0–45、无 NaN）。
-- 与 v2 相比 1,253/11,020 行预测改变（自训练使短段预测占比略降，决策更保守）。
-- 历史版本（保留）：`final_scan_causal_v2`（无自训练，SHA `153df2b2…`）、`final_scan_causal_joint`（thr=0.35，SHA `854c1462…`）、`final_scan_causal`（thr=0.30，SHA `fee980b8…`）。
+提交件（服务器绝对路径，**最终版 R4：3 种子 + 联合阈值 + 2 轮自训练**）：
+- `/polaris/home/hexc/code/KunLun/IACHOI/runs_v3_agent/final_scan_causal_v4/submission/result.zip`
+- `/polaris/home/hexc/code/KunLun/IACHOI/runs_v3_agent/final_scan_causal_v4/submission/submission_code.zip`
+- 验证报告：同目录 `verification.json`；**独立解压复现 SHA256**：`6682085650d865fbed45afc37782ae011cdae84c543633ec2d56e0b55bd93637`（提交 CSV 与独立运行生成 CSV 完全一致；11,020 行、模板顺序一致、整数 0–45、无 NaN）。
+- 历史版本（保留）：`final_scan_causal_v3`（1 轮自训练，SHA `e9bd1db8…`）、`final_scan_causal_v2`（无自训练，SHA `153df2b2…`）、`final_scan_causal_joint`（thr=0.35，SHA `854c1462…`）、`final_scan_causal`（thr=0.30，SHA `fee980b8…`）。
 
 ### 6.1 R2 迭代结果（全部只需校准数据的协议改进 + 被拒绝的候选项）
 
@@ -118,7 +117,17 @@
 | 3头+46类概率融合 (w=0.7) | 59.16 | 61.36 | 第二窗口 -1.04，拒绝 |
 | 预测轨迹平滑（多数/中值滤波） | 58.62–58.83 | — | 噪声级，拒绝 |
 
-最终交付模型（final_scan_causal_v3）：3 种子 × 3 头 XGBoost-GPU，316 维因果特征；**两轮训练**——第 1 轮用训练标签，第 2 轮加入测试行（仅原始特征）与其伪标签（权重 α=0.3，伪标签来自第 1 轮集成决策，不含任何测试标签）；决策（联合双校准窗选择）thr=0.40、长段常数 4。本地成绩：**92 天审计 ≈59.5 或以上 / 46 天窗口 ≈62.4 或以上**（以最终验收脚本输出为准）。
+最终交付模型（final_scan_causal_v4）：3 种子 × 3 头 XGBoost-GPU，316 维因果特征；**三轮训练**——第 1 轮用训练标签，第 2、3 轮加入测试行（仅原始特征）与其伪标签（权重 α=0.3，每轮伪标签来自当前集成决策，不含任何测试标签）；决策（联合双校准窗选择）thr=0.40、长段常数 4。本地成绩（探针口径）：**92 天审计 ≈59.6 / 46 天窗口 ≈62.6**（V2 基线 55.25 / ≈57.8）。
+
+### 6.3 R4 迭代结果（多轮自训练 + 基础模型探针）
+
+| 候选项 | 92 天 audit | recent46 | 结论 |
+|---|---|---|---|
+| 自训练第 3 轮（双窗复验） | 59.54→59.62 (+0.08) | 62.40→62.57 (+0.17) | 双窗正向 → **采纳（rounds=2）** |
+| **MOMENT-1-small 冻结表征**（512 维附加） | 59.07 → 58.63 | — | **负结果**：冻结表征无增益（含附件对照） |
+| Time-MoE-50M | 源码审查通过（Apache-2.0；无 eval/exec/网络/文件操作模式） | — | 冒烟结果见 registry；仅文档级验证 |
+
+基础模型供应链说明：`hf-mirror.com` 可访问（huggingface.co 被阻断）；`momentfm` 官方 wheel 要求 Python≥3.10，本环境 Python 3.9 通过 `from __future__ import annotations` 垫片加载成功（21 个文件），仅用于探针，不影响提交包。
 
 ## 7. 是否突破 75.9088 / 80
 
