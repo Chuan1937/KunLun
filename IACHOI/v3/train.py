@@ -26,10 +26,10 @@ if os.environ.get("V3_DISABLE_CUDNN") == "1":
     torch.backends.cudnn.enabled = False
 
 from features import read_dataset
-from scoring import official_score
+from scoring import official_score, threshold_decision
 from v3.data import LagDataset, SequenceCache, SignalStore, chronological_scenes
-from v3.decoder import decide, select_bias
-from v3.model import DualStreamLagTransformer, ordinal_loss
+from v3.decoder import decide, decide_em, em_decision, select_bias
+from v3.model import DualStreamLagTransformer, multitask_loss, ordinal_loss
 
 
 def seed_everything(seed):
@@ -61,11 +61,23 @@ def train_one_model(train_data, args):
                           not args.cpu else "cpu")
     forward = bool(getattr(args, "bidirectional", False))
     lookahead = int(getattr(args, "lookahead", 45))
+    reg_heads = bool(getattr(args, "reg_heads", True))
     net = DualStreamLagTransformer(
         dim=args.dim, depth=args.depth, forward_profile=forward,
-        profiles_in_model=True, lookahead=lookahead).to(device)
+        profiles_in_model=True, lookahead=lookahead,
+        regression_heads=reg_heads).to(device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=0.03)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=max(1, args.epochs))
     net.train()
+
+    def step_loss(seq, history, ind, group, y):
+        logits, short, long = net.forward_full(seq, None, history, ind, group,
+                                               None)
+        if net.regression_heads:
+            return multitask_loss(logits, short, long, y)
+        return ordinal_loss(logits, y)
+
     if isinstance(train_data, SequenceCache):
         # Everything lives on the GPU: one shuffle + slice per batch.
         t = _device_tensors(train_data, device)
@@ -79,9 +91,9 @@ def train_one_model(train_data, args):
             for k in range(0, n, args.batch_size):
                 idx = perm[k:k + args.batch_size]
                 optimizer.zero_grad(set_to_none=True)
-                logits = net(t["seq"][idx], None, t["history"][idx],
-                             t["ind"][idx], t["group"][idx], None)
-                loss = ordinal_loss(logits, t["target"][idx])
+                loss = step_loss(t["seq"][idx], t["history"][idx],
+                                 t["ind"][idx], t["group"][idx],
+                                 t["target"][idx])
                 if not torch.isfinite(loss):
                     raise FloatingPointError("Non-finite loss")
                 loss.backward()
@@ -89,6 +101,7 @@ def train_one_model(train_data, args):
                 optimizer.step()
                 totals += float(loss.detach())
                 steps += 1
+            scheduler.step()
             print(f"[v3] epoch {epoch+1}/{args.epochs}, "
                   f"loss={totals/max(steps,1):.4f}", flush=True)
         net.eval()
@@ -114,8 +127,12 @@ def train_one_model(train_data, args):
             if (y < 0).any():
                 raise ValueError("Training targets missing")
             optimizer.zero_grad(set_to_none=True)
-            logits = net(seq, lag, history, ind, group, fwd)
-            loss = ordinal_loss(logits, y)
+            logits, short, long = net.forward_full(seq, lag, history, ind,
+                                                   group, fwd)
+            if net.regression_heads:
+                loss = multitask_loss(logits, short, long, y)
+            else:
+                loss = ordinal_loss(logits, y)
             if not torch.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
             loss.backward()
@@ -123,6 +140,7 @@ def train_one_model(train_data, args):
             optimizer.step()
             totals += float(loss.detach())
             steps += 1
+        scheduler.step()
         print(f"[v3] epoch {epoch+1}/{args.epochs}, loss={totals/max(steps,1):.4f}",
               flush=True)
     net.eval()
@@ -152,6 +170,46 @@ def infer(net, dataset, args):
                      None if fwd is None else fwd.to(device))
         out.append(logits.softmax(-1).cpu().numpy())
     return np.concatenate(out, axis=0)
+
+
+@torch.inference_mode()
+def infer_full(net, dataset, args):
+    """Posterior plus optional short/long regressor outputs."""
+    device = next(net.parameters()).device
+    has_reg = bool(getattr(net, "regression_heads", False))
+    posts, shorts, longs = [], [], []
+    if isinstance(dataset, SequenceCache):
+        t = _device_tensors(dataset, device)
+        n = dataset.n
+        for k in range(0, n, args.batch_size):
+            sl = slice(k, k + args.batch_size)
+            logits, short, long = net.forward_full(
+                t["seq"][sl], None, t["history"][sl], t["ind"][sl],
+                t["group"][sl], None)
+            posts.append(logits.softmax(-1).cpu().numpy())
+            if has_reg:
+                shorts.append(short.cpu().numpy())
+                longs.append(long.cpu().numpy())
+        posterior = np.concatenate(posts, axis=0)
+        short = np.concatenate(shorts) if shorts else None
+        long = np.concatenate(longs) if longs else None
+        return posterior, short, long
+    for batch in make_loader(dataset, args):
+        if len(batch) == 7:
+            seq, lag, fwd, history, ind, group, _ = batch
+        else:
+            seq, lag, history, ind, group, _ = batch
+            fwd = None
+        logits, short, long = net.forward_full(
+            seq.to(device), lag.to(device), history.to(device), ind.to(device),
+            group.to(device), None if fwd is None else fwd.to(device))
+        posts.append(logits.softmax(-1).cpu().numpy())
+        if has_reg:
+            shorts.append(short.cpu().numpy())
+            longs.append(long.cpu().numpy())
+    return (np.concatenate(posts, axis=0),
+            np.concatenate(shorts) if shorts else None,
+            np.concatenate(longs) if longs else None)
 
 
 def build_store(ds, raw_cutoff=None):
@@ -213,10 +271,10 @@ def validate_at_origin(ds, origin, args):
                           compute_profiles=False)
     # Match normalization to the fit dataset, which observes only <= origin.
     val_data.normalizer = norm
-    q = infer(net, SequenceCache(val_data), args)
+    posterior, short, long = infer_full(net, SequenceCache(val_data), args)
     y = hold.OPTIMAL_LAG_DAYS.to_numpy(dtype=int)
     prior = np.clip((historical.OPTIMAL_LAG_DAYS <= 3).mean(), 0.1, 0.9)
-    return y, q, float(prior), hold
+    return y, posterior, short, long, float(prior), hold
 
 
 def backtest(ds, args):
@@ -225,19 +283,41 @@ def backtest(ds, args):
     selected = None
     for name, origin in (("calibration", end-pd.Timedelta(days=2*args.horizon)),
                          ("audit", end-pd.Timedelta(days=args.horizon))):
-        y, q, prior, hold = validate_at_origin(ds, origin, args)
+        y, q, short, long, prior, hold = validate_at_origin(ds, origin, args)
         if name == "calibration":
-            selected = select_bias(y, q, prior, official_score)
-        actions = decide(q, prior_short=prior, bias=selected["bias"])
-        metrics = official_score(y, actions)
-        results.append(dict(window=name, origin=str(origin.date()), n=len(y),
-                            prior_short=prior, fixed_bias=selected["bias"],
-                            **metrics))
-        print(f"[v3] {name}: {metrics}", flush=True)
+            selected = {"fixed": select_bias(y, q, prior, official_score),
+                        "em": select_bias(y, q, prior, official_score,
+                                          decision=em_decision)}
+            if short is not None:
+                from scoring import select_threshold_decision
+                selected["threshold"] = select_threshold_decision(y, q, short)
+        # report every decoder on every window; audit remains read-only
+        for tag, decision in (("fixed", decide), ("em", em_decision)):
+            bias = selected[tag]["bias"]
+            actions = decision(q, prior_short=prior, bias=bias)
+            metrics = official_score(y, actions)
+            results.append(dict(window=name, decoder=tag,
+                                origin=str(origin.date()), n=len(y),
+                                prior_short=prior, bias=bias, **metrics))
+            print(f"[v3] {name}:{tag} {metrics}", flush=True)
+        if "threshold" in selected and short is not None:
+            dec = selected["threshold"]
+            actions = threshold_decision(q, short, dec["threshold"],
+                                         dec["long_value"])
+            metrics = official_score(y, actions)
+            results.append(dict(window=name, decoder="threshold",
+                                origin=str(origin.date()), n=len(y),
+                                prior_short=prior,
+                                bias=dec["long_value"], **metrics))
+            print(f"[v3] {name}:threshold {metrics}", flush=True)
     target = Path(args.work_dir)
     target.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(results).to_csv(target/"backtest.csv", index=False)
-    save_json(target/"decision.json", selected)
+    save_json(target/"decision.json",
+              {"primary": args.decision,
+               "fixed": selected["fixed"], "em": selected["em"],
+               **({"threshold": selected["threshold"]}
+                  if "threshold" in selected else {})})
     print("[v3] audit is read-only; NO threshold fitting on audit", flush=True)
 
 
@@ -246,22 +326,45 @@ def final_train(ds, args):
     model, historical, norm = fit_at_origin(ds, origin, args)
     work = Path(args.work_dir)
     decision = work/"decision.json"
+    bias, decoder = 0.0, "fixed"
+    threshold_params = None
     if decision.exists():
-        bias = float(json.loads(decision.read_text(encoding="utf8"))["bias"])
+        rec = json.loads(decision.read_text(encoding="utf8"))
+        if "primary" in rec:
+            candidates = {}
+            for tag in ("fixed", "em", "threshold"):
+                if tag in rec and rec[tag].get("calibration_score") is not None:
+                    candidates[tag] = rec[tag]["calibration_score"]
+            if args.decision == "auto":
+                decoder = max(candidates, key=candidates.get)
+            elif args.decision == "threshold" and "threshold" not in candidates:
+                decoder = "fixed"
+            else:
+                decoder = args.decision
+            bias = float(rec[decoder]["bias"])
+            if decoder == "threshold":
+                threshold_params = dict(threshold=float(rec["threshold"]["threshold"]),
+                                        long_value=int(rec["threshold"]["long_value"]))
+            print(f"[v3] decoder={decoder} bias={bias} candidates={candidates}",
+                  flush=True)
+        else:
+            bias = float(rec["bias"])
     else:
         print("[v3] WARNING no calibration found, using fixed bias=0", flush=True)
-        bias = 0.0
     lookahead = int(getattr(args, "lookahead", 45))
     metadata = dict(model_config=dict(dim=args.dim, depth=args.depth,
                                       forward_profile=bool(args.bidirectional),
                                       profiles_in_model=True,
                                       lookahead=lookahead,
-                                      patches=(96 + lookahead) // 8),
+                                      patches=(96 + lookahead) // 8,
+                                      regression_heads=bool(getattr(args, "reg_heads", True))),
                     origin=str(origin.date()), horizon=args.horizon,
                     bidirectional=bool(args.bidirectional),
                     forward_days=lookahead,
                     prior_short=float((historical.OPTIMAL_LAG_DAYS<=3).mean()),
-                    bias=bias, seed=args.seed,
+                    bias=bias, decoder=decoder, seed=args.seed,
+                    threshold=threshold_params,
+                    reg_heads=bool(getattr(args, "reg_heads", True)),
                     norm_mu=norm[0].tolist(), norm_scale=norm[1].tolist())
     path = work/"models"/"v3.pt"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -311,11 +414,19 @@ def predict_with_checkpoint(data_dir, checkpoint, output, batch_size=256,
     net = DualStreamLagTransformer(**cfg).to(device)
     net.load_state_dict(saved["weights"], strict=True)
     net.eval()
-    if profiles_in_model:
-        posterior = infer(net, SequenceCache(dataset), opts)
+    posterior, short, long = (infer_full(net, SequenceCache(dataset), opts)
+                              if profiles_in_model
+                              else infer_full(net, dataset, opts))
+    decoder = meta.get("decoder", "fixed")
+    if decoder == "threshold" and short is not None:
+        tp = meta.get("threshold") or {}
+        values = threshold_decision(posterior, short,
+                                    tp.get("threshold", 0.35),
+                                    tp.get("long_value", 6))
+    elif decoder == "em":
+        values = decide_em(posterior, meta["prior_short"], meta["bias"])[0]
     else:
-        posterior = infer(net, dataset, opts)
-    values = decide(posterior, meta["prior_short"], meta["bias"])
+        values = decide(posterior, meta["prior_short"], meta["bias"])
     if len(values) != len(template) or len(values) != 11020:
         raise ValueError(f"Expected 11020 test targets, got {len(values)}")
     template["OPTIMAL_LAG_DAYS"] = values.astype(int)
@@ -369,6 +480,12 @@ def main():
     ap.add_argument("--cpu", action="store_true")
     ap.add_argument("--bidirectional", action="store_true",
                     help="Use known future RAW observations through origin+H; only if contest permits")
+    ap.add_argument("--decision", choices=["auto", "fixed", "em", "threshold"],
+                    default="auto",
+                    help="auto picks the best calibration score among fixed-prior, self-consistent EM and threshold decoders")
+    ap.add_argument("--reg-heads", action="store_true", default=True,
+                    help="train short/long L1 regressors with the posterior (default)")
+    ap.add_argument("--no-reg-heads", action="store_false", dest="reg_heads")
     args = ap.parse_args()
     if args.action == "pack":
         return package(args)

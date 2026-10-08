@@ -6,7 +6,8 @@ import torch.nn.functional as F
 
 class DualStreamLagTransformer(nn.Module):
     def __init__(self, dim=96, heads=4, depth=2, dropout=0.10, patches=None,
-                 forward_profile=False, profiles_in_model=True, lookahead=45):
+                 forward_profile=False, profiles_in_model=True, lookahead=45,
+                 regression_heads=False):
         super().__init__()
         if dim % heads:
             raise ValueError("dim must be divisible by heads")
@@ -38,9 +39,17 @@ class DualStreamLagTransformer(nn.Module):
                                          nn.GELU(), nn.Linear(dim, dim))
             self.lag_fwd_scale = nn.Parameter(torch.tensor(0.5))
         self.query_attention = nn.MultiheadAttention(dim, heads, batch_first=True)
+        self.regression_heads = bool(regression_heads)
         self.output = nn.Sequential(nn.LayerNorm(dim * 3),
             nn.Linear(dim * 3, dim * 2), nn.GELU(), nn.Dropout(dropout),
             nn.Linear(dim * 2, 46))
+        if self.regression_heads:
+            self.short_head = nn.Sequential(
+                nn.LayerNorm(dim * 3), nn.Linear(dim * 3, dim), nn.GELU(),
+                nn.Linear(dim, 1))
+            self.long_head = nn.Sequential(
+                nn.LayerNorm(dim * 3), nn.Linear(dim * 3, dim), nn.GELU(),
+                nn.Linear(dim, 1))
 
     @staticmethod
     def _patch_padding(mask_times):
@@ -86,9 +95,8 @@ class DualStreamLagTransformer(nn.Module):
         return torch.where(mass >= min_mass, corr,
                            torch.zeros_like(corr))
 
-    def forward(self, sequence, lag_corr, history, indicator, group,
-                lag_corr_fwd=None):
-        """sequence [B,S,18]; lag_corr [B,46] or None (computed here); [B,46]."""
+    def _joint(self, sequence, lag_corr, history, indicator, group,
+               lag_corr_fwd=None):
         if sequence.ndim != 3 or sequence.size(2) != 18:
             raise ValueError("Expected [batch,seq,18] raw values plus masks")
         if sequence.size(1) < self.patches * 8:
@@ -120,7 +128,23 @@ class DualStreamLagTransformer(nn.Module):
                                            need_weights=False,
                                            key_padding_mask=prod_pad)
         h = torch.cat([attended[:, 0], joint.mean(1), query[:, 0]], dim=1)
-        return self.output(h)
+        return self.output(h), h
+
+    def forward(self, sequence, lag_corr, history, indicator, group,
+                lag_corr_fwd=None):
+        """sequence [B,S,18]; lag_corr [B,46] or None (computed here); [B,46]."""
+        logits, _ = self._joint(sequence, lag_corr, history, indicator, group,
+                                lag_corr_fwd)
+        return logits
+
+    def forward_full(self, sequence, lag_corr, history, indicator, group,
+                     lag_corr_fwd=None):
+        """Returns (logits, short_pred, long_pred); regressors may be None."""
+        logits, h = self._joint(sequence, lag_corr, history, indicator, group,
+                                lag_corr_fwd)
+        short = self.short_head(h).squeeze(-1) if self.regression_heads else None
+        long = self.long_head(h).squeeze(-1) if self.regression_heads else None
+        return logits, short, long
 
 
 def ordinal_loss(logits, target, short_weight=0.5, ordinal_weight=0.15):
@@ -132,3 +156,25 @@ def ordinal_loss(logits, target, short_weight=0.5, ordinal_weight=0.15):
     index = torch.arange(46, device=logits.device).float()
     mae = ((p * (index[None, :] - target[:, None]).abs()).sum(1) / 45).mean()
     return ce + short_weight * binary + ordinal_weight * mae
+
+
+def multitask_loss(logits, short_pred, long_pred, target, short_weight=0.5,
+                   ordinal_weight=0.15, reg_weight=1.0):
+    """Posterior loss plus task-specific short/long L1 regressors.
+
+    The short regressor is trained only on true short rows and the long
+    regressor only on true long rows, mirroring the proven V2 three-head
+    protocol. Targets are labels before the fold origin only.
+    """
+    loss = ordinal_loss(logits, target, short_weight=short_weight,
+                        ordinal_weight=ordinal_weight)
+    if short_pred is None or long_pred is None:
+        return loss
+    short_mask = target <= 3
+    if short_mask.any():
+        loss = loss + reg_weight * F.l1_loss(
+            short_pred[short_mask], target[short_mask].float()) / 45.0
+    if (~short_mask).any():
+        loss = loss + reg_weight * F.l1_loss(
+            long_pred[~short_mask], target[~short_mask].float()) / 45.0
+    return loss

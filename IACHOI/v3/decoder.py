@@ -65,13 +65,20 @@ def decide_em(posterior, prior_short=0.48, bias=0.0, iters=8):
     return actions, float(prior)
 
 
-def select_bias(labels, posterior, prior_short, metric):
+def select_bias(labels, posterior, prior_short, metric, decision=None):
     """Called only on calibration (NOT audit) predictions and labels."""
+    if decision is None:
+        decision = decide
     options = {}
     for bias in (-1.0, -0.6, -0.3, 0.0, 0.3, 0.6, 1.0):
-        result = metric(labels, decide(posterior, prior_short, bias))
+        result = metric(labels, decision(posterior, prior_short, bias))
         options[bias] = float(result["score"])
     best = max(options, key=lambda b: options[b])
     return dict(bias=float(best),
                 calibration_score=options[best],
                 scores={str(k): v for k, v in options.items()})
+
+
+def em_decision(posterior, prior_short=0.48, bias=0.0):
+    """Adapter so select_bias can evaluate the self-consistent decoder."""
+    return decide_em(posterior, prior_short=prior_short, bias=bias)[0]
