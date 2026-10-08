@@ -56,7 +56,8 @@ def _design(store, signals, norm, q, *, horizon, allow_future, labels,
 
 def train(args):
     from run import training_queries  # only needed for training, not inference
-    ds = read_dataset(args.data_dir, need_test=False)
+    selftrain = bool(getattr(args, "selftrain_alpha", 0.0))
+    ds = read_dataset(args.data_dir, need_test=selftrain)
     labels = ds["labels"]
     origin = labels.PROD_DATE.max()
     work = Path(args.work_dir)
@@ -88,9 +89,10 @@ def train(args):
     bundles = refit(xt, y, None, "trained")
 
     alpha = float(getattr(args, "selftrain_alpha", 0.0) or 0.0)
+    rounds = int(getattr(args, "selftrain_rounds", 1) or 1)
     if alpha > 0:
         # transductive self-training on the official test rows: raw features
-        # only, pseudo-labels from the round-1 ensemble decisions; no labels
+        # only, pseudo-labels from the current ensemble decisions; no labels
         # from the test period exist or are used.
         template = ds["target_raw"].copy()
         q_test = template.copy()
@@ -103,25 +105,27 @@ def train(args):
         if getattr(args, "r2_features", False):
             from v3.extra_features import add_r2_features
             xv = add_r2_features(xv, q_test, labels, ds)
-        ps, ss = [], []
-        for bundle in bundles:
-            p, s, _ = predict_xgb_heads(bundle, xv)
-            ps.append(p)
-            ss.append(s)
-        p_mean = np.mean(ps, axis=0)
-        s_mean = np.mean(ss, axis=0)
         dec = None
         if args.decision_json:
             dec = json.loads(Path(args.decision_json).read_text(
                 encoding="utf8")).get("scan3")
         thr = float(dec["threshold"]) if dec else 0.35
-        pseudo = np.where(p_mean >= thr,
-                          np.rint(s_mean).clip(0, 3), 4).astype(int)
         x_all = pd.concat([xt, xv], ignore_index=True)
-        y_all = np.concatenate([y, pseudo])
         w = np.concatenate([np.ones(len(xt)), np.full(len(xv), alpha)])
-        print(f"[final] self-training rows={len(xv)} alpha={alpha}", flush=True)
-        bundles = refit(x_all, y_all, w, "selftrained")
+        print(f"[final] self-training rows={len(xv)} alpha={alpha} "
+              f"rounds={rounds}", flush=True)
+        for rnd in range(max(1, rounds)):
+            ps, ss = [], []
+            for bundle in bundles:
+                p, s, _ = predict_xgb_heads(bundle, xv)
+                ps.append(p)
+                ss.append(s)
+            p_mean = np.mean(ps, axis=0)
+            s_mean = np.mean(ss, axis=0)
+            pseudo = np.where(p_mean >= thr,
+                              np.rint(s_mean).clip(0, 3), 4).astype(int)
+            y_all = np.concatenate([y, pseudo])
+            bundles = refit(x_all, y_all, w, f"selftrained-r{rnd+1}")
         xt = x_all
 
     for bundle, seed in zip(bundles, args.seeds):
@@ -139,6 +143,7 @@ def train(args):
                 with_v2_features=bool(args.with_v2_features),
                 r2_features=bool(getattr(args, "r2_features", False)),
                 self_train_alpha=alpha,
+                self_train_rounds=int(rounds),
                 seeds=list(args.seeds), trees=int(args.trees),
                 depth=int(getattr(args, "depth", 5)),
                 features=list(map(str, xt.columns)),
@@ -290,6 +295,8 @@ def main():
     ap.add_argument("--depth", type=int, default=5)
     ap.add_argument("--selftrain-alpha", type=float, default=0.0,
                     help="Weight of raw-feature test rows with round-1 pseudo-labels during a second training round")
+    ap.add_argument("--selftrain-rounds", type=int, default=1,
+                    help="Number of pseudo-label refit rounds (each round re-labels from the current ensemble)")
     ap.add_argument("--threads", type=int, default=16)
     ap.add_argument("--horizon", type=int, default=92)
     ap.add_argument("--max-rows", type=int, default=70000)
