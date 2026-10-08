@@ -116,6 +116,21 @@ def test_model_posterior_and_gradient():
     assert torch.isfinite(loss)
 
 
+def test_model_forward_profile_and_mask_padding():
+    model = DualStreamLagTransformer(dim=32, depth=1, heads=4,
+                                     forward_profile=True)
+    x = torch.randn(2, 128, 18)
+    x[:, :, 9:] = 0.0          # everything unobserved: padding must not NaN
+    x[0, :, 9] = 1.0
+    fwd = torch.randn(2, 46)
+    out = model(x, torch.randn(2, 46), torch.randn(2, 7),
+                torch.tensor([0, 2]), torch.tensor([1, 2]), fwd)
+    assert out.shape == (2, 46)
+    assert torch.isfinite(out).all()
+    pad = DualStreamLagTransformer._patch_padding(torch.zeros(1, 128, dtype=torch.bool))
+    assert not pad.any()  # all-invalid days never mask every attention key
+
+
 def test_decoder_scores_and_probabilities():
     p = np.full((3,46), 1e-5)
     p[0, 0] = 1.

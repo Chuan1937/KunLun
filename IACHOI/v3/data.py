@@ -179,6 +179,17 @@ class HistoricalLabels:
                         dtype=np.float32)
 
 
+def _weighted_lag_corr(xa, ya, valid, min_mass=8):
+    mass = valid.sum(axis=1)
+    mx = (xa * valid).sum(axis=1) / np.maximum(mass, 1)
+    my = (ya * valid).sum(axis=1) / np.maximum(mass, 1)
+    x0 = (xa - mx[:, None]) * valid
+    y0 = (ya - my[:, None]) * valid
+    numerator = (x0 * y0).sum(axis=1)
+    denominator = np.sqrt((x0 * x0).sum(axis=1) * (y0 * y0).sum(axis=1)) + 1e-6
+    return np.where(mass >= min_mass, numerator / denominator, 0.0)
+
+
 def lag_profile(window, indicator):
     """46 signed correlation features from *past* injection and producer signal.
 
@@ -194,22 +205,35 @@ def lag_profile(window, indicator):
     xa = window[inj_idx, 0]
     ya = window[y_idx[None, :], 4 + indicator]
     valid = window[inj_idx, 9] * window[y_idx[None, :], 13 + indicator]
-    mass = valid.sum(axis=1)
-    # Weighted centered correlation, robust to a short measured run.
-    mx = (xa * valid).sum(axis=1) / np.maximum(mass, 1)
-    my = (ya * valid).sum(axis=1) / np.maximum(mass, 1)
-    x0 = (xa - mx[:, None]) * valid
-    y0 = (ya - my[:, None]) * valid
-    numerator = (x0 * y0).sum(axis=1)
-    denominator = np.sqrt((x0*x0).sum(axis=1)*(y0*y0).sum(axis=1)) + 1e-6
-    corr = np.where(mass >= 8, numerator / denominator, 0.0)
-    return corr.astype(np.float32)
+    return _weighted_lag_corr(xa, ya, valid).astype(np.float32)
+
+
+def lag_profile_forward(window, indicator, forward=32):
+    """46 signed correlations between production at t..t+F-1 and injection at
+    the same day minus lag. Rows beyond the causal boundary are masked to zero
+    by ``SignalStore.window`` unless future raw observations were enabled, so
+    this profile is automatically empty in causal mode.
+    """
+    center = 95
+    forward = int(forward)
+    if forward < 1:
+        raise ValueError("forward must be >= 1")
+    y_idx = np.arange(center, center + forward)
+    lag = np.arange(46)
+    inj_idx = y_idx[None, :] - lag[:, None]
+    if inj_idx.min() < 0 or y_idx.max() >= len(window):
+        raise ValueError("Sequence too short for the forward lag profile")
+    xa = window[inj_idx, 0]
+    ya = window[y_idx[None, :], 4 + indicator]
+    valid = window[inj_idx, 9] * window[y_idx[None, :], 13 + indicator]
+    return _weighted_lag_corr(xa, ya, valid).astype(np.float32)
 
 
 class LagDataset(Dataset):
     """All samples must have a forecast origin. No label from query enters features."""
     def __init__(self, store, labels, queries, *, horizon=92,
-                 allow_future_raw=False, norm_cutoff=None):
+                 allow_future_raw=False, norm_cutoff=None,
+                 with_forward_profile=False, forward=32):
         q = queries.reset_index(drop=True)
         if "origin" not in q or not len(q):
             raise ValueError("queries require origin and at least one row")
@@ -218,6 +242,8 @@ class LagDataset(Dataset):
         self.history = HistoricalLabels(labels)
         self.horizon = int(horizon)
         self.future = bool(allow_future_raw)
+        self.with_forward = bool(with_forward_profile)
+        self.forward = int(forward)
         cut = (day(norm_cutoff) if norm_cutoff is not None else
                min(day(x) for x in q.origin))
         self.normalizer = store.normalizer(cut)
@@ -237,9 +263,13 @@ class LagDataset(Dataset):
         h = self.history.features(r.WELL_GROUP_NAME, r.PROD_INDICATOR,
                                   r.origin, r.PROD_DATE)
         target = int(r.OPTIMAL_LAG_DAYS) if self.has_targets else -1
-        return (series, lag_profile(series, indicator),
-                h, np.int64(indicator), np.int64(group_hash(r.WELL_GROUP_NAME)),
-                np.int64(target))
+        past = lag_profile(series, indicator)
+        if self.with_forward:
+            fwd = lag_profile_forward(series, indicator, self.forward)
+            return (series, past, fwd, h, np.int64(indicator),
+                    np.int64(group_hash(r.WELL_GROUP_NAME)), np.int64(target))
+        return (series, past, h, np.int64(indicator),
+                np.int64(group_hash(r.WELL_GROUP_NAME)), np.int64(target))
 
 
 def chronological_scenes(labels, cutoff, *, horizon=92, stride=21,

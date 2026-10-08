@@ -44,24 +44,33 @@ def train_one_model(train_data, args):
     seed_everything(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() and
                           not args.cpu else "cpu")
-    net = DualStreamLagTransformer(dim=args.dim, depth=args.depth).to(device)
+    forward = bool(getattr(train_data, "with_forward", False))
+    net = DualStreamLagTransformer(dim=args.dim, depth=args.depth,
+                                   forward_profile=forward).to(device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=0.03)
     loader = make_loader(train_data, args, shuffle=True)
     net.train()
     for epoch in range(args.epochs):
         totals = 0.
         steps = 0
-        for seq, lag, history, ind, group, y in loader:
+        for batch in loader:
+            if len(batch) == 7:
+                seq, lag, fwd, history, ind, group, y = batch
+            else:
+                seq, lag, history, ind, group, y = batch
+                fwd = None
             seq = seq.to(device, non_blocking=True)
             lag = lag.to(device, non_blocking=True)
             history = history.to(device, non_blocking=True)
             ind = ind.to(device, non_blocking=True)
             group = group.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
+            if fwd is not None:
+                fwd = fwd.to(device, non_blocking=True)
             if (y < 0).any():
                 raise ValueError("Training targets missing")
             optimizer.zero_grad(set_to_none=True)
-            logits = net(seq, lag, history, ind, group)
+            logits = net(seq, lag, history, ind, group, fwd)
             loss = ordinal_loss(logits, y)
             if not torch.isfinite(loss):
                 raise FloatingPointError("Non-finite loss")
@@ -80,9 +89,15 @@ def train_one_model(train_data, args):
 def infer(net, dataset, args):
     device = next(net.parameters()).device
     out = []
-    for seq, lag, history, ind, group, _ in make_loader(dataset, args):
-        logits = net(seq.to(device), lag.to(device),
-                     history.to(device), ind.to(device), group.to(device))
+    for batch in make_loader(dataset, args):
+        if len(batch) == 7:
+            seq, lag, fwd, history, ind, group, _ = batch
+        else:
+            seq, lag, history, ind, group, _ = batch
+            fwd = None
+        logits = net(seq.to(device), lag.to(device), history.to(device),
+                     ind.to(device), group.to(device),
+                     None if fwd is None else fwd.to(device))
         out.append(logits.softmax(-1).cpu().numpy())
     return np.concatenate(out, axis=0)
 
@@ -113,8 +128,11 @@ def fit_at_origin(ds, origin, args):
     # Restrict train raw to outer training cutoff, even when future observations
     # for the validation window exist in the downloaded full data.
     train_store = build_store(ds, raw_cutoff=origin)
+    forward_days = int(getattr(args, "forward", 32))
     train = LagDataset(train_store, historical, scenes, horizon=args.horizon,
-                       allow_future_raw=args.bidirectional, norm_cutoff=origin)
+                       allow_future_raw=args.bidirectional, norm_cutoff=origin,
+                       with_forward_profile=args.bidirectional,
+                       forward=forward_days)
     print(f"[v3] origin={origin.date()} train scenes={len(train)}, "
           f"bidirectional={args.bidirectional}", flush=True)
     model = train_one_model(train, args)
@@ -136,7 +154,9 @@ def validate_at_origin(ds, origin, args):
     val_store = build_store(ds, raw_cutoff=origin + pd.Timedelta(days=args.horizon))
     val_data = LagDataset(val_store, historical, hold,
                           horizon=args.horizon, allow_future_raw=args.bidirectional,
-                          norm_cutoff=origin)
+                          norm_cutoff=origin,
+                          with_forward_profile=args.bidirectional,
+                          forward=int(getattr(args, "forward", 32)))
     # Match normalization to the fit dataset, which observes only <= origin.
     val_data.normalizer = norm
     q = infer(net, val_data, args)
@@ -177,9 +197,11 @@ def final_train(ds, args):
     else:
         print("[v3] WARNING no calibration found, using fixed bias=0", flush=True)
         bias = 0.0
-    metadata = dict(model_config=dict(dim=args.dim, depth=args.depth),
+    metadata = dict(model_config=dict(dim=args.dim, depth=args.depth,
+                                      forward_profile=bool(args.bidirectional)),
                     origin=str(origin.date()), horizon=args.horizon,
                     bidirectional=bool(args.bidirectional),
+                    forward_days=int(getattr(args, "forward", 32)),
                     prior_short=float((historical.OPTIMAL_LAG_DAYS<=3).mean()),
                     bias=bias, seed=args.seed,
                     norm_mu=norm[0].tolist(), norm_scale=norm[1].tolist())
@@ -210,9 +232,12 @@ def predict_with_checkpoint(data_dir, checkpoint, output, batch_size=256,
         raise ValueError("Test targets exceed trained forecast horizon")
     q["origin"] = origin
     store = build_store(ds, raw_cutoff=origin+pd.Timedelta(days=meta["horizon"]))
+    forward_profile = bool(meta.get("bidirectional", False))
     dataset = LagDataset(store, ds["labels"], q, horizon=meta["horizon"],
                          allow_future_raw=meta["bidirectional"],
-                         norm_cutoff=origin)
+                         norm_cutoff=origin,
+                         with_forward_profile=forward_profile,
+                         forward=int(meta.get("forward_days", 32)))
     dataset.normalizer = (np.asarray(meta["norm_mu"], np.float32),
                           np.asarray(meta["norm_scale"], np.float32))
     opts = argparse.Namespace(batch_size=batch_size, workers=workers)
@@ -270,6 +295,8 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--workers", type=int, default=0)
     ap.add_argument("--cpu", action="store_true")
+    ap.add_argument("--forward", type=int, default=32,
+                    help="Days of provided raw observations after the target used by the forward lag profile")
     ap.add_argument("--bidirectional", action="store_true",
                     help="Use known future RAW observations through origin+H; only if contest permits")
     args = ap.parse_args()

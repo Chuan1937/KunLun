@@ -5,10 +5,13 @@ import torch.nn.functional as F
 
 
 class DualStreamLagTransformer(nn.Module):
-    def __init__(self, dim=96, heads=4, depth=2, dropout=0.10, patches=16):
+    def __init__(self, dim=96, heads=4, depth=2, dropout=0.10, patches=16,
+                 forward_profile=False):
         super().__init__()
         if dim % heads:
             raise ValueError("dim must be divisible by heads")
+        self.forward_profile = bool(forward_profile)
+        self.patches = int(patches)
         self.inj_patch = nn.Conv1d(8, dim, kernel_size=8, stride=8)
         self.prod_patch = nn.Conv1d(10, dim, kernel_size=8, stride=8)
         self.positional = nn.Parameter(torch.randn(1, patches, dim) * 0.02)
@@ -26,26 +29,54 @@ class DualStreamLagTransformer(nn.Module):
                                      nn.LayerNorm(dim))
         self.lag = nn.Sequential(nn.LayerNorm(46), nn.Linear(46, dim),
                                  nn.GELU(), nn.Linear(dim, dim))
+        if self.forward_profile:
+            self.lag_fwd = nn.Sequential(nn.LayerNorm(46), nn.Linear(46, dim),
+                                         nn.GELU(), nn.Linear(dim, dim))
+            self.lag_fwd_scale = nn.Parameter(torch.tensor(0.5))
         self.query_attention = nn.MultiheadAttention(dim, heads, batch_first=True)
         self.output = nn.Sequential(nn.LayerNorm(dim * 3),
             nn.Linear(dim * 3, dim * 2), nn.GELU(), nn.Dropout(dropout),
             nn.Linear(dim * 2, 46))
 
-    def forward(self, sequence, lag_corr, history, indicator, group):
-        """sequence [B,128,18]; lag_corr [B,46]; output [B,46]."""
-        if sequence.ndim != 3 or sequence.size(1) != 128 or sequence.size(2) != 18:
-            raise ValueError("Expected [batch,128,18] raw values plus masks")
+    @staticmethod
+    def _patch_padding(mask_times):
+        """[B, L] bool validity per day -> [B, P] key_padding_mask (True = ignore)."""
+        b, length = mask_times.shape
+        p = length // 8
+        padded = mask_times[:, :p * 8].reshape(b, p, 8).any(dim=2)
+        pad = ~padded
+        # never mask every key: softmax would be all -inf
+        all_pad = pad.all(dim=1, keepdim=True)
+        return pad & ~all_pad
+
+    def forward(self, sequence, lag_corr, history, indicator, group,
+                lag_corr_fwd=None):
+        """sequence [B,S,18]; lag_corr [B,46]; output [B,46]."""
+        if sequence.ndim != 3 or sequence.size(2) != 18:
+            raise ValueError("Expected [batch,seq,18] raw values plus masks")
+        if sequence.size(1) < self.patches * 8:
+            raise ValueError("Sequence shorter than patch grid")
         inj_cols = [0, 1, 2, 3, 9, 10, 11, 12]
         prod_cols = [4, 5, 6, 7, 8, 13, 14, 15, 16, 17]
         inj = self.inj_patch(sequence[:, :, inj_cols].transpose(1, 2)).transpose(1, 2)
         prod = self.prod_patch(sequence[:, :, prod_cols].transpose(1, 2)).transpose(1, 2)
-        inj = self.inj_encoder(inj + self.positional)
-        prod = self.prod_encoder(prod + self.positional)
-        cross, _ = self.cross_attn(prod, inj, inj, need_weights=False)
+        inj_pad = self._patch_padding(sequence[:, :, 9:13].sum(-1) > 0)
+        prod_pad = self._patch_padding(sequence[:, :, 13:18].sum(-1) > 0)
+        inj = self.inj_encoder(inj + self.positional,
+                               src_key_padding_mask=inj_pad)
+        prod = self.prod_encoder(prod + self.positional,
+                                 src_key_padding_mask=prod_pad)
+        cross, _ = self.cross_attn(prod, inj, inj, need_weights=False,
+                                   key_padding_mask=inj_pad)
         joint = prod + cross
         query = (self.indicator(indicator) + self.group(group) +
                  self.history(history) + self.lag(lag_corr)).unsqueeze(1)
-        attended, _ = self.query_attention(query, joint, joint, need_weights=False)
+        if self.forward_profile and lag_corr_fwd is not None:
+            query = query + self.lag_fwd_scale * self.lag_fwd(
+                lag_corr_fwd).unsqueeze(1)
+        attended, _ = self.query_attention(query, joint, joint,
+                                           need_weights=False,
+                                           key_padding_mask=prod_pad)
         h = torch.cat([attended[:, 0], joint.mean(1), query[:, 0]], dim=1)
         return self.output(h)
 
