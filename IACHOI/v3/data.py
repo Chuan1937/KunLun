@@ -62,7 +62,16 @@ def _aggregate_one(frame, columns, sum_cols, rename):
            for c in columns if c in frame.columns}
     if not agg:
         raise ValueError("No numeric input channels")
-    a = frame.groupby(["WELL_GROUP_NAME", "PROD_DATE"]).agg(agg).rename(columns=rename)
+    grouping = frame.groupby(["WELL_GROUP_NAME", "PROD_DATE"])
+    parts = {}
+    for col in agg:
+        # pandas GroupBy.sum defaults to 0 for all-missing groups, which
+        # destroys the distinction between no measurement and true zero steam.
+        if col in sum_cols:
+            parts[col] = grouping[col].sum(min_count=1)
+        else:
+            parts[col] = grouping[col].mean()
+    a = pd.concat(parts, axis=1).rename(columns=rename)
     return a
 
 
