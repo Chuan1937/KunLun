@@ -83,3 +83,40 @@ inside result.zip **before any leaderboard submission**.
 
 See also `../REPORT.md` for earlier negative experiments and
 `TASK_REQUIREMENTS_V3.md` for multi-stage server-Agent tasks.
+
+
+## Low-cost lookahead ablation before deep training
+
+Run equal-backbone LightGBM using identical time folds and compare the
+`v2_features` vs `v2_plus_raw_future` rows in `lookahead_ablation.csv`.
+The second model gets additional 7/14/30/45-day masked RAW future
+statistics **only within origin + H**. In causal mode, future features are
+deliberately zero, providing a shape/control baseline.
+
+```bash
+python -m v3.lookahead --data-dir data --work-dir runs_v3_feature_control
+python -m v3.lookahead --data-dir data --work-dir runs_v3_feature_bi \
+  --bidirectional
+```
+
+## Optional pretrained Time-MoE and MOMENT model probes
+
+These are **model-compatibility probes**, not yet downstream lag classifiers.
+Official Time-MoE requires `transformers==4.40.1` and remote custom code.
+Read and approve that upstream code before explicitly enabling it. Install
+each foundation model in its **own environment** to avoid version conflicts.
+
+```bash
+# Independent environment 1
+pip install -r v3/requirements-time-moe.txt
+python -m v3.foundation_probe timemoe --device cuda --trust-remote-code
+
+# Independent environment 2
+pip install -r v3/requirements-moment.txt
+python -m v3.foundation_probe moment --device cuda
+```
+
+Model checkpoints may download from Hugging Face at runtime. Record revision,
+license and SHA. A successful shape test is not proof that any foundation
+model improves a supervised lag score. Next implement historical-snapshot
+representation caching + 46-class probes following TASK_REQUIREMENTS_V3.md.
