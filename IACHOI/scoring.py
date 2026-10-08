@@ -98,6 +98,18 @@ def threshold_decision(p_short, pred_short, thr=0.35, long_value=6):
     return np.where(p >= float(thr), s, v).astype(int)
 
 
+def threshold_actions(p_short, pred_short, pred_long, dec):
+    """Apply the calibration-selected threshold rule, optionally with the
+    regressed long value (dec['use_long_head'])."""
+    p = np.asarray(p_short, float)
+    s = np.rint(np.asarray(pred_short, float)).clip(0, 3).astype(int)
+    if dec.get("use_long_head") and pred_long is not None:
+        v = np.clip(np.rint(np.asarray(pred_long, float)), 4, 45).astype(int)
+    else:
+        v = np.full(len(p), int(dec["long_value"]), dtype=int)
+    return np.where(p >= float(dec["threshold"]), s, v).astype(int)
+
+
 def select_threshold_decision(y, p_short, pred_short, pred_long=None):
     """Select (threshold, long_value) on a chronological validation window.
 

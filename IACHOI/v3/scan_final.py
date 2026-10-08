@@ -24,11 +24,10 @@ import numpy as np
 import pandas as pd
 
 from features import read_dataset, attach_history, build_all_signals
-from run import training_queries, feature_matrix
-from scoring import threshold_decision
+from scoring import threshold_actions, threshold_decision
 from v3.data import SignalStore
-from v3.scan import build_features, fit_xgb_heads, predict_xgb_heads, fit_xgb_multiclass
-from v3.train import threshold_actions
+from v3.scan import (build_features, feature_matrix, fit_xgb_heads,
+                     predict_xgb_heads, fit_xgb_multiclass)
 
 
 def _raw_store(ds, cutoff):
@@ -39,6 +38,7 @@ def _raw_store(ds, cutoff):
 
 
 def train(args):
+    from run import training_queries  # only needed for training, not inference
     ds = read_dataset(args.data_dir, need_test=False)
     labels = ds["labels"]
     origin = labels.PROD_DATE.max()
@@ -90,13 +90,30 @@ def train(args):
     print("[final] saved models and metadata to", work, flush=True)
 
 
+def _load_booster(path):
+    import xgboost as xgb
+    booster = xgb.Booster()
+    booster.load_model(str(path))
+    return booster
+
+
+def _booster_predict(booster, x):
+    """Native-booster prediction (avoids the sklearn wrapper's load_model
+    incompatibility with sklearn>=1.6 while giving identical outputs)."""
+    import xgboost as xgb
+    x = np.asarray(x, dtype=np.float32)
+    dmat = xgb.DMatrix(x)
+    if booster.feature_names:
+        dmat.feature_names = booster.feature_names
+    return booster.predict(dmat)
+
+
 def _load_heads(work, seeds):
-    from xgboost import XGBClassifier, XGBRegressor
     bundles = []
     for seed in seeds:
-        clf = XGBClassifier(); clf.load_model(str(work / "models" / f"clf_{seed}.ubj"))
-        sh = XGBRegressor(); sh.load_model(str(work / "models" / f"short_{seed}.ubj"))
-        lo = XGBRegressor(); lo.load_model(str(work / "models" / f"long_{seed}.ubj"))
+        clf = _load_booster(work / "models" / f"clf_{seed}.ubj")
+        sh = _load_booster(work / "models" / f"short_{seed}.ubj")
+        lo = _load_booster(work / "models" / f"long_{seed}.ubj")
         bundles.append((clf, sh, lo))
     return bundles
 
@@ -134,9 +151,9 @@ def infer_test(data_dir, work):
     bundles = _load_heads(work, meta["seeds"])
     ps, ss, ls = [], [], []
     for clf, sh, lo in bundles:
-        ps.append(clf.predict_proba(xv)[:, 1])
-        ss.append(sh.predict(xv))
-        ls.append(lo.predict(xv))
+        ps.append(_booster_predict(clf, xv))
+        ss.append(_booster_predict(sh, xv))
+        ls.append(_booster_predict(lo, xv))
     p = np.clip(np.mean(ps, axis=0), 0.001, 0.999)
     s = np.clip(np.mean(ss, axis=0), 0, 3)
     l = np.clip(np.mean(ls, axis=0), 4, 45)

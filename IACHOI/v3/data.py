@@ -12,7 +12,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from torch.utils.data import Dataset
+try:  # torch is optional for GBDT-only deployments (submission packages)
+    from torch.utils.data import Dataset as _Dataset
+except Exception:  # pragma: no cover - torch absent in minimal environments
+    class _Dataset:
+        """Minimal stand-in so GBDT-only inference does not require torch."""
+        pass
 
 from features import read_dataset
 
@@ -238,7 +243,7 @@ def lag_profile_forward(window, indicator, forward=32):
     return lag_profile_over(window, indicator, center, center + forward - 1)
 
 
-class LagDataset(Dataset):
+class LagDataset(_Dataset):
     """All samples must have a forecast origin. No label from query enters features."""
     def __init__(self, store, labels, queries, *, horizon=92,
                  allow_future_raw=False, norm_cutoff=None,

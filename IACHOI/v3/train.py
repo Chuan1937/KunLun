@@ -26,7 +26,7 @@ if os.environ.get("V3_DISABLE_CUDNN") == "1":
     torch.backends.cudnn.enabled = False
 
 from features import read_dataset
-from scoring import official_score, threshold_decision
+from scoring import official_score, threshold_actions, threshold_decision
 from v3.data import LagDataset, SequenceCache, SignalStore, chronological_scenes
 from v3.decoder import decide, decide_em, em_decision, select_bias
 from v3.model import DualStreamLagTransformer, multitask_loss, ordinal_loss
@@ -275,18 +275,6 @@ def validate_at_origin(ds, origin, args):
     y = hold.OPTIMAL_LAG_DAYS.to_numpy(dtype=int)
     prior = np.clip((historical.OPTIMAL_LAG_DAYS <= 3).mean(), 0.1, 0.9)
     return y, posterior, short, long, float(prior), hold
-
-
-def threshold_actions(p_short, pred_short, pred_long, dec):
-    """Apply the calibration-selected threshold rule, optionally with the
-    regressed long value (dec['use_long_head'])."""
-    p = np.asarray(p_short, float)
-    s = np.rint(np.asarray(pred_short, float)).clip(0, 3).astype(int)
-    if dec.get("use_long_head") and pred_long is not None:
-        v = np.clip(np.rint(np.asarray(pred_long, float)), 4, 45).astype(int)
-    else:
-        v = np.full(len(p), int(dec["long_value"]), dtype=int)
-    return np.where(p >= float(dec["threshold"]), s, v).astype(int)
 
 
 def backtest(ds, args):

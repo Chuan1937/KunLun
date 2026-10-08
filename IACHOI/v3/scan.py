@@ -12,14 +12,15 @@ python -m v3.scan --data-dir ./data --work-dir runs_scan_bi --bidirectional
 """
 from __future__ import annotations
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from features import read_dataset, attach_history, build_all_signals
-from run import training_queries, fit_models, predict_heads, feature_matrix
+from features import (read_dataset, attach_history, build_all_signals,
+                      assemble, add_cross_label_features)
 from scoring import official_score, threshold_decision, select_threshold_decision
 from v3.data import (SignalStore, Window, lag_profile_over, INDICATORS,
                      group_hash)
@@ -32,6 +33,22 @@ PROFILES = {
     "prev": (45, 62),     # t-50 .. t-33 (one cycle back)
 }
 LAG_SUMMARY = (0, 1, 2, 3, 4, 7, 14, 21, 28, 35, 44)
+
+
+def feature_matrix(queries, signals, labels, feature_names=None):
+    """Local copy of the V2 feature assembly so the GBDT inference package
+    does not depend on run.py (and therefore on LightGBM)."""
+    x = assemble(queries, signals, labels)
+    if "group_code" in x.columns:
+        x["group_code"] = [
+            int.from_bytes(hashlib.blake2s(str(g).encode("utf8"),
+                           digest_size=4).digest(), "little") % 100000
+            for g in queries.WELL_GROUP_NAME
+        ]
+    x = add_cross_label_features(x, queries, labels)
+    if feature_names is not None:
+        x = x.reindex(columns=feature_names)
+    return x.replace([np.inf, -np.inf], np.nan).fillna(-999.0)
 
 
 def profile_summary(prof, tag):
@@ -177,6 +194,9 @@ def fit_xgb_multiclass(x, y, *, trees, threads, seed, device="cuda"):
 
 
 def ablate(args):
+    if not getattr(args, "seeds", None):
+        args.seeds = [args.seed]
+    from run import training_queries, fit_models, predict_heads
     ds = read_dataset(args.data_dir, need_test=False)
     labels = ds["labels"]
     end = labels.PROD_DATE.max()
@@ -228,14 +248,19 @@ def ablate(args):
 
         # strategy 1: V2-style three heads (GPU XGBoost by default)
         if args.engine == "xgb":
-            bundle = fit_xgb_heads(xt, y_train, trees=args.trees,
-                                   threads=args.threads, seed=args.seed,
-                                   device=args.device)
-            p, s, l = predict_xgb_heads(bundle, xv)
+            bundles = [fit_xgb_heads(xt, y_train, trees=args.trees,
+                                     threads=args.threads, seed=s,
+                                     device=args.device)
+                       for s in args.seeds]
+            heads = [predict_xgb_heads(b, xv) for b in bundles]
         else:
-            bundle = fit_models(xt, y_train, n_estimators=args.trees,
-                                threads=args.threads, seeds=(args.seed,))
-            p, s, l = predict_heads(bundle, xv)
+            bundles = [fit_models(xt, y_train, n_estimators=args.trees,
+                                  threads=args.threads, seeds=(s,))
+                       for s in args.seeds]
+            heads = [predict_heads(b, xv) for b in bundles]
+        p = np.mean([h[0] for h in heads], axis=0)
+        s = np.mean([h[1] for h in heads], axis=0)
+        l = np.mean([h[2] for h in heads], axis=0)
         if name == "calibration":
             decisions["scan3"] = select_threshold_decision(y_val, p, s)
         dec = decisions["scan3"]
@@ -295,6 +320,8 @@ def main():
     ap.add_argument("--trees", type=int, default=350)
     ap.add_argument("--threads", type=int, default=16)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--seeds", nargs="+", type=int, default=None,
+                    help="Multi-seed averaging for the three-head strategy (default: --seed only)")
     ap.add_argument("--engine", choices=["xgb", "lgbm"], default="xgb",
                     help="xgb = XGBoost on GPU; lgbm = the CPU V2 protocol")
     ap.add_argument("--device", default="cuda", help="XGBoost device")
