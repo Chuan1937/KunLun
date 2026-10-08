@@ -138,3 +138,24 @@ def test_target_guard():
         snap.assert_target("2025-04-30")
     with pytest.raises(ValueError):
         snap.assert_target("2025-06-20")
+
+
+
+def test_lookahead_features_do_not_cross_horizon():
+    from v3.lookahead import future_features, NAMES
+    ds, labels, q = fixture()
+    store = SignalStore(ds)
+    norm = store.normalizer("2025-05-01")
+    causal = future_features(q, store, norm, horizon=40,
+                             allow_future_raw=False)
+    full = future_features(q, store, norm, horizon=40,
+                           allow_future_raw=True)
+    assert causal.shape == full.shape == (1, len(NAMES))
+    assert (causal.to_numpy() == 0).all()
+    assert (full.to_numpy() != 0).any()
+    ds2 = {k: frame.copy() for k, frame in ds.items()}
+    future = ds2["prod"].PROD_DATE > pd.Timestamp("2025-06-10")
+    ds2["prod"].loc[future, "OIL_PROD_DAILY"] = 999999
+    changed = future_features(q, SignalStore(ds2), norm, horizon=40,
+                              allow_future_raw=True)
+    np.testing.assert_array_equal(full.to_numpy(), changed.to_numpy())
