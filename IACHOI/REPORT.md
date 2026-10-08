@@ -123,9 +123,9 @@
 
 ## 10. GitHub PR
 
-见文末或提交记录：分支 `feat/iachop-steam-lag-v2`（PR 链接在创建后补充）。
-提交内容仅含代码、特征工程、实验脚本、单元测试与不含原始数据的评估报告；
-官方 CSV/zip 已由 `.gitignore` 排除，未上传。
+分支 `feat/iachop-steam-lag-v2`，PR：**https://github.com/Chuan1937/KunLun/pull/2**
+提交内容仅含代码、特征工程、实验脚本、单元测试、任务说明截图与不含原始观测的评估报告；
+官方解压 CSV/中间缓存未上传（`data/data.zip` 因私有仓库可复现目的随附）。
 
 ## 附：耗时与内存（24 核 / 62 GB 机器实测）
 
