@@ -22,7 +22,7 @@ branch, without directly overwriting `main`.
    supplied observation through `origin+H` (ONLY if permitted). Use
    46-day and 92-day out-of-time folds; keep validation class balance,
    quantity of labels and horizon position in the comparison.
-5. Quantify 201? No: use ACTUAL 2025-03..2026-02 dates from source.
+5. Quantify historical shift using the actual 2025-03..2026-02 dates from the official data.
    Monthly sparse 2025 spring/summer and daily dense 2025-11 onward need
    separate reports. Avoid erroneous inference about seasonality.
 6. Record real CPU/GPU information. Fail fast on incomplete source data,
