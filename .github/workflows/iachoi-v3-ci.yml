@@ -1,0 +1,27 @@
+name: IACHOI V3 deep model checks
+on:
+  pull_request:
+    paths:
+      - 'IACHOI/v3/**'
+      - 'IACHOI/requirements-v3.txt'
+      - '.github/workflows/iachoi-v3-ci.yml'
+  push:
+    paths:
+      - 'IACHOI/v3/**'
+      - 'IACHOI/requirements-v3.txt'
+      - '.github/workflows/iachoi-v3-ci.yml'
+
+jobs:
+  v3-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r IACHOI/requirements.txt
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pytest IACHOI/v3/tests -q
+      - run: python -m compileall -q IACHOI/v3
