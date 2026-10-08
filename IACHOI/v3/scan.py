@@ -18,8 +18,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from features import read_dataset, attach_history
-from run import training_queries, fit_models, predict_heads
+from features import read_dataset, attach_history, build_all_signals
+from run import training_queries, fit_models, predict_heads, feature_matrix
 from scoring import official_score, threshold_decision, select_threshold_decision
 from v3.data import (SignalStore, Window, lag_profile_over, INDICATORS,
                      group_hash)
@@ -28,8 +28,8 @@ PROFILES = {
     "past": (64, 95),     # t-31 .. t
     "fwd": (96, 140),     # t+1 .. t+45 (visible only in bidirectional mode)
     "sym": (50, 140),     # t-45 .. t+45
-    "wide": (3, 140),     # full observed window t-92 .. t+45
-    "prev": (3, 62),      # t-92 .. t-33 (one cycle back)
+    "wide": (45, 140),    # full 46-lag-valid window t-50 .. t+45
+    "prev": (45, 62),     # t-50 .. t-33 (one cycle back)
 }
 LAG_SUMMARY = (0, 1, 2, 3, 4, 7, 14, 21, 28, 35, 44)
 
@@ -182,6 +182,7 @@ def ablate(args):
     end = labels.PROD_DATE.max()
     results = []
     decisions = {}
+    signals = build_all_signals(ds) if args.with_v2_features else None
     for name, origin in (("calibration", end - pd.Timedelta(days=2*args.horizon)),
                          ("audit", end - pd.Timedelta(days=args.horizon))):
         historical = labels[labels.PROD_DATE <= origin].copy()
@@ -199,6 +200,16 @@ def ablate(args):
                             allow_future=args.bidirectional)
         xv = build_features(qval, raw_val, norm, horizon=args.horizon,
                             allow_future=args.bidirectional)
+        if args.with_v2_features:
+            btr = feature_matrix(qtrain, signals, historical)
+            bva = feature_matrix(qval, signals, historical,
+                                 feature_names=list(btr.columns))
+            xt = pd.concat([btr.reset_index(drop=True),
+                            xt.reset_index(drop=True)], axis=1)
+            xv = pd.concat([bva.reset_index(drop=True),
+                            xv.reset_index(drop=True)], axis=1)
+            print(f"[scan] merged V2 feature matrix: {btr.shape[1]} columns",
+                  flush=True)
         ht = attach_history(qtrain, historical)
         hv = attach_history(qval, historical)
         for src, dst in (("hist_last", "hist_last"), ("hist_mean", "hist_mean"),
@@ -282,6 +293,8 @@ def main():
     ap.add_argument("--engine", choices=["xgb", "lgbm"], default="xgb",
                     help="xgb = XGBoost on GPU; lgbm = the CPU V2 protocol")
     ap.add_argument("--device", default="cuda", help="XGBoost device")
+    ap.add_argument("--with-v2-features", action="store_true",
+                    help="merge the full causal V2 feature matrix with the scan profiles")
     ablate(ap.parse_args())
 
 
