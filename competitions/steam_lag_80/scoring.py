@@ -1,0 +1,84 @@
+"""Exact competition score and validation-only decision optimization."""
+import numpy as np
+
+
+def official_score(y_true, y_pred):
+    y = np.asarray(y_true, dtype=float)
+    p = np.asarray(y_pred, dtype=float)
+    if y.ndim != 1 or p.ndim != 1 or len(y) != len(p) or not len(y):
+        raise ValueError("Non-empty, equal-length 1-D arrays are required")
+    if not np.isfinite(y).all() or not np.isfinite(p).all():
+        raise ValueError("Score inputs contain NaN/inf")
+    if ((p < 0) | (p > 45) | (p != np.rint(p))).any():
+        raise ValueError("Predicted lag must be an integer within [0,45]")
+    sh = y <= 3
+    lo = y >= 4
+    acc = float(np.mean(sh == (p <= 3)))
+    mae_sh = float(np.abs(y[sh] - p[sh]).mean()) if sh.any() else np.nan
+    mae_lo = float(np.abs(y[lo] - p[lo]).mean()) if lo.any() else np.nan
+    s_sh = float(0.3 * max(0, 100 - 30 * mae_sh)) if sh.any() else 0.0
+    s_lo = float(0.1 * max(0, 100 - 2 * mae_lo)) if lo.any() else 0.0
+    return dict(score=60 * acc + s_sh + s_lo,
+                segment_accuracy=acc, short_points=s_sh, long_points=s_lo,
+                short_mae=mae_sh, long_mae=mae_lo,
+                short_n=int(sh.sum()), long_n=int(lo.sum()))
+
+
+def decision(p_short, pred_short, pred_long, short_prior, *, bias=0.0,
+             assumed_short_fraction=0.35, long_sigma=12.0):
+    """Maximize a differentiable approximation to expected contest utility.
+
+    Short/long regressions contribute conditional estimates. The score is NOT
+    trained against hidden leaderboard feedback; parameters can be chosen only
+    on chronological validation labels.
+    """
+    p = np.clip(np.asarray(p_short, float), 1e-5, 1 - 1e-5)
+    p = 1 / (1 + np.exp(-(np.log(p / (1 - p)) + float(bias))))
+    mu_s = np.clip(np.asarray(pred_short, float), 0, 3)
+    mu_l = np.clip(np.asarray(pred_long, float), 4, 45)
+    prior = np.asarray(short_prior, float)
+    prior = prior / max(prior.sum(), 1)
+    candidates = np.array([0, 1, 2, 3, 4, 5, 8, 12, 17, 23, 30, 38, 45])
+    best_u = np.full(len(p), -np.inf)
+    best_v = np.zeros(len(p), dtype=np.int16)
+    prior_mass = np.clip(float(assumed_short_fraction), 0.05, 0.95)
+    # Mix marginal class frequencies and regressed conditional short value.
+    weights = np.exp(-0.5 * ((np.arange(4)[None, :] - mu_s[:, None]) / 0.95) ** 2)
+    weights = weights / weights.sum(axis=1, keepdims=True)
+    weights = 0.65 * prior[None, :] + 0.35 * weights
+    for v in candidates:
+        segment_reward = 60 * (p if v <= 3 else (1 - p))
+        error_short = np.sum(weights * np.abs(v - np.arange(4))[None, :], axis=1)
+        # Approximate the conditional long absolute error. Larger sigma makes
+        # long estimates conservative; exact contest score selects parameters.
+        error_long = np.sqrt((v - mu_l) ** 2 + float(long_sigma) ** 2)
+        utility = (segment_reward
+                   - (9.0 / prior_mass) * p * error_short
+                   - (0.2 / (1 - prior_mass)) * (1 - p) * error_long)
+        better = utility > best_u
+        best_u[better] = utility[better]
+        best_v[better] = v
+    return best_v
+
+
+def select_decision(y, p_short, pred_short, pred_long):
+    y = np.asarray(y, int)
+    distribution = np.bincount(y[y <= 3], minlength=4).astype(float) + 1.0
+    distribution /= distribution.sum()
+    rows = []
+    for bias in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+        for frac in [0.15, 0.25, 0.35, 0.45, 0.55]:
+            for sigma in [8.0, 16.0]:
+                pred = decision(p_short, pred_short, pred_long, distribution,
+                                bias=bias, assumed_short_fraction=frac,
+                                long_sigma=sigma)
+                met = official_score(y, pred)
+                rows.append((met["score"], bias, frac, sigma, met))
+    rows.sort(key=lambda x: x[0], reverse=True)
+    best = rows[0]
+    return dict(bias=best[1], assumed_short_fraction=best[2],
+                long_sigma=best[3], short_prior=distribution.tolist(),
+                validation_score=best[4], top_candidates=[
+                    dict(score=round(r[0], 4), bias=r[1],
+                         assumed_short_fraction=r[2], long_sigma=r[3])
+                    for r in rows[:10]])

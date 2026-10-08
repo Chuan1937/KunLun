@@ -1,0 +1,11 @@
+# Competition data may be confidential or redistribution-restricted.
+data/train/
+data/test/
+data/raw/
+*.zip
+models/
+runs/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
