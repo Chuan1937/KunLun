@@ -28,4 +28,7 @@ jobs:
       - name: Tiny end-to-end chronological backtest (synthetic only)
         working-directory: IACHOI
         run: python -m v3.train backtest --data-dir demo_data --work-dir ci_v3 --epochs 1 --dim 32 --depth 1 --max-rows 64 --batch-size 32 --cpu
+      - name: Bidirectional synthetic-only backtest
+        working-directory: IACHOI
+        run: python -m v3.train backtest --data-dir demo_data --work-dir ci_v3_bi --bidirectional --epochs 1 --dim 32 --depth 1 --max-rows 64 --batch-size 32 --cpu
       - run: python -m compileall -q IACHOI/v3
