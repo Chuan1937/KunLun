@@ -1,5 +1,12 @@
 # IACHOI V3 — Cross-stream lag Transformer (research, not leaderboard submission yet)
 
+> **V3 execution results (2026-10-08)**: see [`../V3_REPORT.md`](../V3_REPORT.md).
+> Local best (92-day audit window): **scanv2_causal = 58.41** vs V2 baseline 55.25
+> (+3.16); 46-day window: 60.35 causal / 61.27 bidirectional. The final
+> submission artifacts live in `runs_v3_agent/final_scan_causal/submission/`
+> (server-local, gitignored). Bidirectional raw lookahead gave **no stable
+> gain**; the recommended model is the causal lag-scan GBDT.
+
 This implementation **does not replace V2**. It has not been trained on the official dataset in this PR. Previous V2 **audit = 55.25**, not a V3 score. 75.9088 (first-place A board) / 80 points are **targets**, not promises.
 
 ## Main idea
@@ -99,12 +106,49 @@ python -m v3.lookahead --data-dir data --work-dir runs_v3_feature_bi \
   --bidirectional
 ```
 
+## V3 server-agent additions (P0–P6)
+
+New runnable tooling added on this branch (all server-local outputs in
+`runs_v3_agent/`, gitignored):
+
+```bash
+# P0 audit + tests
+python -m pytest v3/tests -q                     # 28 tests incl. leakage/masking/numerics
+python -m v3.audit_data --data-dir ./data        # data fingerprint + drift + graph stats
+
+# P1/P2 controlled ablations (GPU XGBoost + in-model GPU profiles)
+python -m v3.scan --data-dir ./data --work-dir runs/scanv2_causal \
+  --engine xgb --trees 400 --threads 8 --with-v2-features     # best local model
+python -m v3.lookahead --data-dir ./data --work-dir runs/lookahead_bi --bidirectional
+
+# Label-mechanism probes (negative results documented in V3_REPORT.md)
+python -m v3.profile_vs_labels
+python -m v3.phase_hypothesis
+python -m v3.test_prior_probe
+
+# P4 decoders evaluated post-hoc
+python -m v3.caldec --cal-npz ... --audit-npz ...
+python -m v3.fuse --work-dirs ... ...
+
+# P6 final GBDT submission (causal)
+python -m v3.scan_final train   --work-dir runs/final --decision-json runs/scanv2_causal/scan_decisions.json \
+  --seeds 42 52 62 --trees 400 --with-v2-features
+python -m v3.scan_final predict --work-dir runs/final
+python -m v3.scan_final pack    --work-dir runs/final
+python -m v3.verify_submission  --submission-dir runs/final/submission --data-dir ./data
+```
+
+Transformer notes: `--lookahead 45` (default) extends the sequence to 141 days;
+profiles are computed inside the model on GPU (`profiles_in_model`), the
+`--reg-heads` multi-task heads feed the threshold decoder.
+
 ## Optional pretrained Time-MoE and MOMENT model probes
 
-These are **model-compatibility probes**, not yet downstream lag classifiers.
-Official Time-MoE requires `transformers==4.40.1` and remote custom code.
-Read and approve that upstream code before explicitly enabling it. Install
-each foundation model in its **own environment** to avoid version conflicts.
+These are **model-compatibility probes**, not downstream lag classifiers.
+**Not run in the V3 server-agent round**: small supervised models did not
+show a stable gain over the V2 baseline across two windows, so per the
+documented stopping rule no large foundation model was downloaded or tuned.
+The commands below remain for a future round after license/source review.
 
 ```bash
 # Independent environment 1
