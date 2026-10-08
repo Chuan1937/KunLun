@@ -153,13 +153,13 @@ def fit_multiclass(x, y, *, trees, threads, seed):
     return model
 
 
-def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda"):
+def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda", depth=5):
     """Same three heads as the V2 protocol, trained on GPU with XGBoost."""
     import xgboost as xgb
     x = np.asarray(x, dtype=np.float32)
     y = np.asarray(y, dtype=int)
     cls = (y <= 3).astype(int)
-    common = dict(n_estimators=trees, learning_rate=0.05, max_depth=5,
+    common = dict(n_estimators=trees, learning_rate=0.05, max_depth=depth,
                   min_child_weight=10, subsample=0.85, colsample_bytree=0.8,
                   reg_lambda=8.0, tree_method="hist", device=device,
                   n_jobs=threads, random_state=int(seed))
@@ -256,7 +256,7 @@ def ablate(args):
         if args.engine == "xgb":
             bundles = [fit_xgb_heads(xt, y_train, trees=args.trees,
                                      threads=args.threads, seed=s,
-                                     device=args.device)
+                                     device=args.device, depth=args.depth)
                        for s in args.seeds]
             heads = [predict_xgb_heads(b, xv) for b in bundles]
         else:
@@ -324,6 +324,7 @@ def main():
     ap.add_argument("--horizon", type=int, default=92)
     ap.add_argument("--max-rows", type=int, default=70000)
     ap.add_argument("--trees", type=int, default=350)
+    ap.add_argument("--depth", type=int, default=5)
     ap.add_argument("--threads", type=int, default=16)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--seeds", nargs="+", type=int, default=None,
