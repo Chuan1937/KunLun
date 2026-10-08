@@ -1,10 +1,12 @@
 # Competition data may be confidential or redistribution-restricted.
+# Raw CSVs / archives are never tracked; only schema and manifests are kept.
 data/train/
 data/test/
 data/raw/
-*.zip
+data/*.zip
 models/
 runs/
+experiments/cache/
 __pycache__/
 .pytest_cache/
 *.pyc

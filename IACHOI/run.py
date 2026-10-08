@@ -18,14 +18,14 @@ import numpy as np
 import pandas as pd
 from lightgbm import LGBMClassifier, LGBMRegressor
 
-from features import (read_dataset, build_signals, assemble, make_scenes, KEYS)
-from scoring import official_score, decision, select_decision
+from features import (read_dataset, build_signals, add_event_signals,
+                      add_field_signals, add_cross_label_features, assemble,
+                      make_scenes, build_all_signals, KEYS)
+from scoring import (official_score, threshold_decision,
+                     select_threshold_decision)
 
 TARGET_FILE = "test_optimal_lag_days.csv"
-DEFAULT_PARAMS = {
-    "bias": 0.0, "assumed_short_fraction": 0.35,
-    "long_sigma": 12.0, "short_prior": [0.45, 0.15, 0.12, 0.28]
-}
+DEFAULT_DECISION = {"threshold": 0.35, "long_value": 6}
 
 
 def log(message):
@@ -42,6 +42,8 @@ def feature_matrix(queries, signals, labels, feature_names=None):
                            digest_size=4).digest(), "little") % 100000
             for g in queries.WELL_GROUP_NAME
         ]
+    # Cross-indicator label state at the same origin (labels <= origin only).
+    x = add_cross_label_features(x, queries, labels)
     if feature_names is not None:
         x = x.reindex(columns=feature_names)
     return x.replace([np.inf, -np.inf], np.nan).fillna(-999.0)
@@ -82,10 +84,7 @@ def fit_models(x, y, n_estimators=450, threads=8, seeds=(42,)):
         sh.fit(x.iloc[np.flatnonzero(cls == 1)], y[cls == 1])
         lo.fit(x.iloc[np.flatnonzero(cls == 0)], y[cls == 0])
         members.append(dict(clf=clf, short=sh, long=lo))
-    short_dist = np.bincount(y[y <= 3], minlength=4).astype(float) + 1
-    short_dist /= short_dist.sum()
-    return dict(members=members, features=names,
-                short_prior=short_dist.tolist())
+    return dict(members=members, features=names)
 
 
 def predict_heads(bundle, x):
@@ -101,10 +100,7 @@ def predict_heads(bundle, x):
 
 
 def model_decision(p, s, l, params):
-    return decision(p, s, l, params["short_prior"],
-                    bias=params["bias"],
-                    assumed_short_fraction=params["assumed_short_fraction"],
-                    long_sigma=params["long_sigma"])
+    return threshold_decision(p, s, params["threshold"], params["long_value"])
 
 
 def output_score(name, actual, pred):
@@ -147,12 +143,9 @@ def backtest(args, ds, signals):
             output_score("direct_heads", truth, direct),
         ]
         if label == "calibration":
-            selected = select_decision(truth, p, s, l)
-            # Replace short distribution derived from val labels with the
-            # distribution learned only from prior training labels.
-            selected["short_prior"] = bundle["short_prior"]
+            selected = select_threshold_decision(truth, p, s)
         pred = model_decision(p, s, l, selected)
-        results.append(output_score("decision_fixed_on_calibration", truth, pred))
+        results.append(output_score("threshold_selected_on_calibration", truth, pred))
         for result in results:
             rows.append(dict(window=label, origin=str(origin.date()),
                              n=len(truth), **result))
@@ -175,16 +168,15 @@ def train(args, ds, signals):
     bundle = fit_models(x, q.OPTIMAL_LAG_DAYS.values, args.trees,
                         args.threads, tuple(args.seeds))
     params_path = Path(args.work_dir) / "decision.json"
-    params = DEFAULT_PARAMS.copy()
+    params = dict(DEFAULT_DECISION)
     if params_path.exists():
         with params_path.open(encoding="utf8") as f:
             selected = json.load(f)
-        for key in ("bias", "assumed_short_fraction", "long_sigma"):
+        for key in ("threshold", "long_value"):
             params[key] = selected[key]
         log("Loaded decision parameters from chronological backtest")
     else:
         log("No backtest decision.json: using fixed defaults. Run backtest first.")
-    params["short_prior"] = bundle["short_prior"]
     bundle["decision"] = params
     bundle["train_max_date"] = str(labels.PROD_DATE.max().date())
     bundle["metadata"] = dict(rows=len(q), seeds=args.seeds,
@@ -283,7 +275,7 @@ def main():
     if args.action == "check":
         return check(args, ds)
     log("Aggregating causal observational features...")
-    signals = build_signals(ds)
+    signals = build_all_signals(ds)
     if args.action == "backtest":
         backtest(args, ds, signals)
     elif args.action == "train":
