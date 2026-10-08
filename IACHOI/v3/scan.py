@@ -258,10 +258,19 @@ def ablate(args):
               flush=True)
 
         # strategy 1: V2-style three heads (GPU XGBoost by default)
+        weight = None
+        hl = float(getattr(args, "recency_halflife", 0.0) or 0.0)
+        if hl > 0:
+            age = (origin - pd.to_datetime(qtrain.PROD_DATE)).dt.days.to_numpy(float)
+            weight = 0.5 ** (age / hl)
+            print(f"[scan] recency weighting halflife={hl} "
+                  f"weight range [{weight.min():.2f},{weight.max():.2f}]",
+                  flush=True)
         if args.engine == "xgb":
             bundles = [fit_xgb_heads(xt, y_train, trees=args.trees,
                                      threads=args.threads, seed=s,
-                                     device=args.device, depth=args.depth)
+                                     device=args.device, depth=args.depth,
+                                     sample_weight=weight)
                        for s in args.seeds]
             heads = [predict_xgb_heads(b, xv) for b in bundles]
         else:
@@ -341,6 +350,8 @@ def main():
                     help="merge the full causal V2 feature matrix with the scan profiles")
     ap.add_argument("--r2-features", action="store_true",
                     help="add calendar, label-dynamics and graph-neighbour features")
+    ap.add_argument("--recency-halflife", type=float, default=0.0,
+                    help="Exponential recency weighting half-life in days for scene targets (0 = off)")
     ablate(ap.parse_args())
 
 
