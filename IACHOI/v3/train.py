@@ -245,7 +245,7 @@ def package(args):
     with zipfile.ZipFile(result_path.parent/"submission_code.zip", "w",
                          compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(root/"v3"/"entrypoint.py", arcname="predict.py")
-        for name in ("features.py", "scoring.py", "requirements-v3.txt"):
+        for name in ("features.py", "scoring.py", "requirements.txt", "requirements-v3.txt"):
             archive.write(root/name, arcname=name)
         for name in ("__init__.py", "data.py", "model.py", "decoder.py",
                      "train.py"):
