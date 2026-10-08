@@ -232,6 +232,12 @@ def ablate(args):
                             xv.reset_index(drop=True)], axis=1)
             print(f"[scan] merged V2 feature matrix: {btr.shape[1]} columns",
                   flush=True)
+        if getattr(args, "r2_features", False):
+            from v3.extra_features import add_r2_features
+            xt = add_r2_features(xt, qtrain, historical, ds)
+            xv = add_r2_features(xv, qval, historical, ds)
+            print(f"[scan] added R2 calendar/dynamics/graph features: "
+                  f"{xt.shape[1]} columns", flush=True)
         ht = attach_history(qtrain, historical)
         hv = attach_history(qval, historical)
         for src, dst in (("hist_last", "hist_last"), ("hist_mean", "hist_mean"),
@@ -327,6 +333,8 @@ def main():
     ap.add_argument("--device", default="cuda", help="XGBoost device")
     ap.add_argument("--with-v2-features", action="store_true",
                     help="merge the full causal V2 feature matrix with the scan profiles")
+    ap.add_argument("--r2-features", action="store_true",
+                    help="add calendar, label-dynamics and graph-neighbour features")
     ablate(ap.parse_args())
 
 

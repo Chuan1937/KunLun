@@ -53,6 +53,9 @@ def train(args):
     if args.with_v2_features:
         btr = feature_matrix(qtrain, signals, labels)
         xt = pd.concat([btr.reset_index(drop=True), xt.reset_index(drop=True)], axis=1)
+    if getattr(args, "r2_features", False):
+        from v3.extra_features import add_r2_features
+        xt = add_r2_features(xt, qtrain, labels, ds)
     ht = attach_history(qtrain, labels)
     for col in ("hist_last", "hist_mean", "hist_recent_mean",
                 "hist_short_fraction", "hist_recent_short_fraction",
@@ -79,6 +82,7 @@ def train(args):
     meta = dict(origin=str(origin.date()), horizon=args.horizon,
                 bidirectional=bool(args.bidirectional),
                 with_v2_features=bool(args.with_v2_features),
+                r2_features=bool(getattr(args, "r2_features", False)),
                 seeds=list(args.seeds), trees=int(args.trees),
                 features=list(map(str, xt.columns)),
                 norm_mu=norm[0].tolist(), norm_scale=norm[1].tolist(),
@@ -142,6 +146,9 @@ def infer_test(data_dir, work):
     if meta["with_v2_features"]:
         bva = feature_matrix(q, signals, labels)
         xv = pd.concat([bva.reset_index(drop=True), xv.reset_index(drop=True)], axis=1)
+    if meta.get("r2_features"):
+        from v3.extra_features import add_r2_features
+        xv = add_r2_features(xv, q, labels, ds)
     hv = attach_history(q, labels)
     for col in ("hist_last", "hist_mean", "hist_recent_mean",
                 "hist_short_fraction", "hist_recent_short_fraction",
@@ -236,6 +243,7 @@ def main():
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--bidirectional", action="store_true")
     ap.add_argument("--with-v2-features", action="store_true")
+    ap.add_argument("--r2-features", action="store_true")
     ap.add_argument("--multiclass", action="store_true")
     args = ap.parse_args()
     if args.action == "train":
