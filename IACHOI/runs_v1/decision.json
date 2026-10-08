@@ -1,0 +1,83 @@
+{
+  "bias": 0.5,
+  "assumed_short_fraction": 0.25,
+  "long_sigma": 16.0,
+  "short_prior": [
+    0.5233608025797205,
+    0.11010390541024723,
+    0.11558581153708349,
+    0.25094948047294874
+  ],
+  "validation_score": {
+    "score": 63.460834488679296,
+    "segment_accuracy": 0.6555608140085187,
+    "short_points": 19.309234828496038,
+    "long_points": 4.817950819672132,
+    "short_mae": 1.1878627968337732,
+    "long_mae": 25.910245901639342,
+    "short_n": 5685,
+    "long_n": 4880
+  },
+  "top_candidates": [
+    {
+      "score": 63.4608,
+      "bias": 0.5,
+      "assumed_short_fraction": 0.25,
+      "long_sigma": 16.0
+    },
+    {
+      "score": 63.4461,
+      "bias": 0.5,
+      "assumed_short_fraction": 0.25,
+      "long_sigma": 8.0
+    },
+    {
+      "score": 63.3732,
+      "bias": 0.0,
+      "assumed_short_fraction": 0.15,
+      "long_sigma": 16.0
+    },
+    {
+      "score": 63.342,
+      "bias": 0.0,
+      "assumed_short_fraction": 0.15,
+      "long_sigma": 8.0
+    },
+    {
+      "score": 63.2946,
+      "bias": 0.5,
+      "assumed_short_fraction": 0.35,
+      "long_sigma": 16.0
+    },
+    {
+      "score": 63.2903,
+      "bias": 0.5,
+      "assumed_short_fraction": 0.35,
+      "long_sigma": 8.0
+    },
+    {
+      "score": 63.1165,
+      "bias": 1.0,
+      "assumed_short_fraction": 0.55,
+      "long_sigma": 8.0
+    },
+    {
+      "score": 63.1165,
+      "bias": 1.0,
+      "assumed_short_fraction": 0.55,
+      "long_sigma": 16.0
+    },
+    {
+      "score": 63.0635,
+      "bias": 0.5,
+      "assumed_short_fraction": 0.45,
+      "long_sigma": 16.0
+    },
+    {
+      "score": 63.0439,
+      "bias": 0.5,
+      "assumed_short_fraction": 0.45,
+      "long_sigma": 8.0
+    }
+  ]
+}

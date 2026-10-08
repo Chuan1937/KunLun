@@ -8,7 +8,7 @@ import argparse
 import shutil
 from pathlib import Path
 
-from features import read_dataset, build_signals
+from features import read_dataset, build_all_signals
 from run import predict as run_predict
 
 
@@ -22,7 +22,7 @@ def main():
     model_dir = Path(args.model_dir).resolve() if args.model_dir else root / "models"
     work = model_dir.parent
     ds = read_dataset(args.data_dir, need_test=True)
-    signals = build_signals(ds)
+    signals = build_all_signals(ds)
     run_predict(argparse.Namespace(work_dir=str(work)), ds, signals)
     src = work / "submission" / "test_optimal_lag_days.csv"
     dst = Path(args.output).resolve()

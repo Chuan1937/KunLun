@@ -82,3 +82,33 @@ def select_decision(y, p_short, pred_short, pred_long):
                     dict(score=round(r[0], 4), bias=r[1],
                          assumed_short_fraction=r[2], long_sigma=r[3])
                     for r in rows[:10]])
+
+
+def threshold_decision(p_short, pred_short, thr=0.35, long_value=6):
+    """Robust final decision validated on chronological windows.
+
+    Below the short-probability threshold predict the rounded conditional
+    short-head value in 0..3; otherwise predict a constant long value
+    (long MAE is only worth 10/100 of the score, so a stable constant beats a
+    noisy regression estimate; experiments/exp3 and exp4 verify this).
+    """
+    p = np.asarray(p_short, float)
+    s = np.rint(np.asarray(pred_short, float)).clip(0, 3).astype(int)
+    v = np.full(len(p), int(long_value), dtype=int)
+    return np.where(p >= float(thr), s, v).astype(int)
+
+
+def select_threshold_decision(y, p_short, pred_short):
+    """Select (threshold, long_value) on a chronological validation window."""
+    y = np.asarray(y, int)
+    rows = []
+    for thr in np.arange(0.15, 0.76, 0.05):
+        for long_value in (4, 6, 8, 12):
+            pred = threshold_decision(p_short, pred_short, thr, long_value)
+            met = official_score(y, pred)
+            rows.append((met["score"], round(float(thr), 3), int(long_value), met))
+    rows.sort(key=lambda x: x[0], reverse=True)
+    best = rows[0]
+    return dict(threshold=best[1], long_value=best[2], validation_score=best[3],
+                top_candidates=[dict(score=round(r[0], 4), threshold=r[1],
+                                     long_value=r[2]) for r in rows[:10]])

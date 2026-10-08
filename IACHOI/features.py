@@ -243,3 +243,184 @@ def make_scenes(labels, origins, horizon=92, max_rows=200000):
     if len(out) > max_rows:
         out = out.sample(max_rows, random_state=42).sort_index().reset_index(drop=True)
     return out
+
+
+# --------------------------------------------------------------------------
+# Extended causal signals (validated in experiments/ on chronological windows).
+# Every feature at date t only uses observations at or before t.
+# --------------------------------------------------------------------------
+
+INJ_METRICS = ["INJ_VOL_DAILY", "INJ_LIQ_DAILY", "WH_TEMP", "STEAM_INJ_PRES"]
+
+
+def _group_daily(ds):
+    """Group-level daily series for injection and production metrics."""
+    inj, prod = ds["inj"], ds["prod"]
+    ia = pd.concat([
+        inj.groupby(["WELL_GROUP_NAME", "PROD_DATE"])[["INJ_VOL_DAILY", "INJ_LIQ_DAILY"]].sum(),
+        inj.groupby(["WELL_GROUP_NAME", "PROD_DATE"])[["WH_TEMP", "STEAM_INJ_PRES"]].mean(),
+    ], axis=1)
+    pa = pd.concat([
+        prod.groupby(["WELL_GROUP_NAME", "PROD_DATE"])[["LIQ_PROD_DAILY", "OIL_PROD_DAILY"]].sum(),
+        prod.groupby(["WELL_GROUP_NAME", "PROD_DATE"])[["WATER_CUT", "WH_TEMP", "MAX_TUBING_PRES"]].mean(),
+    ], axis=1)
+    return ia, pa
+
+
+def add_event_signals(ds, base):
+    """Injection-event / cycle-phase and production-trend features.
+
+    Adds x_* columns per (group, indicator, date). Causal by construction:
+    rolling/expanding windows ending at each date, no forward information.
+    """
+    ia, pa = _group_daily(ds)
+    dates = pd.date_range(base.PROD_DATE.min(), base.PROD_DATE.max(), freq="D")
+    prod_groups = set(pa.index.get_level_values(0))
+    extra_rows = []
+    for g, _ in base.groupby("WELL_GROUP_NAME", sort=True):
+        try:
+            ix = ia.loc[g].reindex(dates)
+        except KeyError:
+            ix = pd.DataFrame(index=dates)
+        xvol = ix.get("INJ_VOL_DAILY", pd.Series(np.nan, index=dates)).astype(float)
+        active = (xvol.fillna(0) > 0).astype(float)
+        last_inj = pd.Series(np.where(active > 0, np.arange(len(dates)), np.nan),
+                             index=dates).ffill()
+        days_since_inj = pd.Series(np.arange(len(dates)), index=dates) - last_inj
+        run = active.copy()
+        run[run == 0] = np.nan
+        run_id = (~active.astype(bool)).cumsum()
+        runlen = run.groupby(run_id).cumsum().where(active > 0, 0.0).fillna(0.0)
+        inj_state = pd.DataFrame({
+            "x_days_since_inj": days_since_inj,
+            "x_inj_active": active,
+            "x_inj_run_len": runlen,
+            "x_inj_days_30": active.rolling(30, min_periods=1).sum(),
+            "x_inj_days_90": active.rolling(90, min_periods=1).sum(),
+            "x_inj_vol_sum_30": xvol.rolling(30, min_periods=1).sum(),
+            "x_inj_vol_sum_90": xvol.rolling(90, min_periods=1).sum(),
+            "x_inj_vol_max_30": xvol.rolling(30, min_periods=1).max(),
+            "x_inj_vol_std_90": xvol.rolling(90, min_periods=6).std(),
+        }, index=dates)
+        act_dates = dates[active > 0]
+        if len(act_dates) > 1:
+            gaps = pd.Series(np.diff(act_dates).astype("timedelta64[D]").astype(float),
+                             index=act_dates[1:])
+            inj_state["x_prev_inj_gap"] = gaps.reindex(dates).ffill()
+        else:
+            inj_state["x_prev_inj_gap"] = np.nan
+        pres = ix.get("STEAM_INJ_PRES", pd.Series(np.nan, index=dates)).astype(float)
+        inj_state["x_pres_mean_30"] = pres.rolling(30, min_periods=3).mean()
+        inj_state["x_pres_mean_90"] = pres.rolling(90, min_periods=3).mean()
+        pres_h = pres.rolling(15, min_periods=3).mean()
+        inj_state["x_pres_trend_30"] = pres_h - pres_h.shift(15)
+        for ind in INDICATORS:
+            if g in prod_groups:
+                y = pa.loc[g, ind].reindex(dates).astype(float)
+            else:
+                y = pd.Series(np.nan, index=dates)
+            d = pd.DataFrame(index=dates)
+            half = y.rolling(7, min_periods=3).mean()
+            d["x_prod_trend_7"] = half - half.shift(7)
+            half = y.rolling(15, min_periods=5).mean()
+            d["x_prod_trend_30"] = half - half.shift(15)
+            d["x_prod_level_ratio_30_90"] = (y.rolling(30, min_periods=5).mean() /
+                                             y.rolling(90, min_periods=10).mean())
+            d["x_prod_z_30"] = ((y - y.rolling(30, min_periods=5).mean()) /
+                                y.rolling(30, min_periods=5).std())
+            rmax = y.rolling(30, min_periods=5).max()
+            is_max = (y.fillna(-np.inf) >= rmax).astype(float)
+            is_max[rmax.isna()] = np.nan
+            pos = pd.Series(np.arange(len(dates), dtype=float), index=dates)
+            last_max = pos.where(is_max > 0).ffill()
+            d["x_prod_days_since_max_30"] = pos - last_max
+            d["x_inj_prod_ratio_30"] = (xvol.rolling(30, min_periods=1).mean() /
+                                        (y.rolling(30, min_periods=5).mean() + 1e-6))
+            t = pd.concat([inj_state, d], axis=1)
+            t["WELL_GROUP_NAME"] = g
+            t["PROD_INDICATOR"] = ind
+            t["PROD_DATE"] = dates
+            extra_rows.append(t.reset_index(drop=True))
+    extra = pd.concat(extra_rows, ignore_index=True)
+    return base.merge(extra, on=KEYS, how="left")
+
+
+def add_field_signals(ds, v1):
+    """Field-wide activity and cross-indicator aggregates on top of v1 extras."""
+    inj = ds["inj"].copy()
+    inj["act"] = (inj.INJ_VOL_DAILY.fillna(0) > 0)
+    day = inj.groupby("PROD_DATE").agg(field_act=("WELL_NAME", "nunique"),
+                                       field_vol=("INJ_VOL_DAILY", "sum"))
+    day["field_act_30"] = day.field_act.rolling(30, min_periods=1).mean()
+    day["field_vol_30"] = day.field_vol.rolling(30, min_periods=1).sum()
+    out = v1.merge(day.reset_index(), on="PROD_DATE", how="left")
+    gvol = inj.groupby(["WELL_GROUP_NAME", "PROD_DATE"]).INJ_VOL_DAILY.sum().rename("gvol").reset_index()
+    gvol = gvol.sort_values(["WELL_GROUP_NAME", "PROD_DATE"])
+    gvol["x_gvol_30"] = (gvol.groupby("WELL_GROUP_NAME").gvol
+                         .rolling(30, min_periods=1).sum().reset_index(level=0, drop=True))
+    out = out.merge(gvol[["WELL_GROUP_NAME", "PROD_DATE", "x_gvol_30"]],
+                    on=["WELL_GROUP_NAME", "PROD_DATE"], how="left")
+    out["x_field_share_30"] = out.x_gvol_30 / (out.field_vol_30 + 1e-6)
+    gcols = ["x_prod_trend_30", "x_prod_z_30", "x_prod_level_ratio_30_90",
+             "x_inj_prod_ratio_30", "x_prod_days_since_max_30"]
+    grp = out.groupby(["WELL_GROUP_NAME", "PROD_DATE"])
+    for c in gcols:
+        out[f"xc_{c}_mean"] = grp[c].transform("mean")
+        out[f"xc_{c}_std"] = grp[c].transform("std")
+    return out
+
+
+def add_cross_label_features(x, queries, labels):
+    """Cross-indicator label-state aggregates for the same group and origin.
+
+    Only labels with PROD_DATE <= origin (the row's forecast origin) enter.
+    """
+    q = queries.reset_index(drop=True)
+    lab = labels[["WELL_GROUP_NAME", "PROD_INDICATOR", "PROD_DATE", "OPTIMAL_LAG_DAYS"]]
+    out_cols = ["xc_hist_last_mean", "xc_hist_last_std", "xc_hist_last_min",
+                "xc_hist_last_max", "xc_hist_last_own_gap",
+                "xc_hist_short_frac_mean", "xc_hist_recent_mean_mean"]
+    agg = {}
+    for (g, origin), qq in q.groupby(["WELL_GROUP_NAME", "origin"], sort=False):
+        past = lab[(lab.WELL_GROUP_NAME == g) & (lab.PROD_DATE <= origin)]
+        if past.empty:
+            continue
+        latest = past.sort_values("PROD_DATE")
+        last = latest.groupby("PROD_INDICATOR").OPTIMAL_LAG_DAYS.last()
+        recent = latest.groupby("PROD_INDICATOR").OPTIMAL_LAG_DAYS.apply(
+            lambda s: s.tail(10).mean())
+        shortf = past.groupby("PROD_INDICATOR").OPTIMAL_LAG_DAYS.apply(
+            lambda s: (s <= 3).mean())
+        record = {
+            "xc_hist_last_mean": last.mean(),
+            "xc_hist_last_std": last.std(ddof=0),
+            "xc_hist_last_min": last.min(),
+            "xc_hist_last_max": last.max(),
+            "xc_hist_short_frac_mean": shortf.mean(),
+            "xc_hist_recent_mean_mean": recent.mean(),
+        }
+        for idx in qq.index:
+            ind = q.loc[idx, "PROD_INDICATOR"]
+            last_own = last.get(ind, np.nan)
+            row = dict(record)
+            row["xc_hist_last_own_gap"] = last_own - record["xc_hist_last_mean"]
+            agg[idx] = row
+    if agg:
+        add = pd.DataFrame.from_dict(agg, orient="index")
+        for c in out_cols:
+            if c in add:
+                x[c] = add[c].reindex(x.index).values
+            else:
+                x[c] = np.nan
+    else:
+        for c in out_cols:
+            x[c] = np.nan
+    return x
+
+
+def build_all_signals(ds):
+    """Full causal signal set used by the final pipeline (base + event + field)."""
+    signals = build_signals(ds)
+    signals = add_event_signals(ds, signals)
+    signals = add_field_signals(ds, signals)
+    return signals
