@@ -177,3 +177,20 @@ def test_foundation_probe_input_and_fake_timemoe():
     features = timemoe_surprise(MockTimeMoe(), seq, channel=0, horizon=7)
     assert features.shape == (2,2)
     assert np.isfinite(features).all()
+
+
+def test_submission_archive_includes_all_runtime_requirements(tmp_path):
+    import zipfile
+    from argparse import Namespace
+    from v3.train import package
+    (tmp_path / "models").mkdir()
+    (tmp_path / "submission").mkdir()
+    (tmp_path / "models" / "v3.pt").write_bytes(b"temporary dummy for zip test")
+    (tmp_path / "submission" / "test_optimal_lag_days.csv").write_text(
+        "OPTIMAL_LAG_DAYS\\n1\\n", encoding="utf8")
+    package(Namespace(work_dir=str(tmp_path)))
+    with zipfile.ZipFile(tmp_path/"submission"/"submission_code.zip") as z:
+        contents = set(z.namelist())
+    assert {"predict.py", "requirements.txt", "requirements-v3.txt",
+            "features.py", "scoring.py", "v3/data.py", "v3/model.py",
+            "v3/decoder.py", "v3/train.py", "models/v3.pt"} <= contents
