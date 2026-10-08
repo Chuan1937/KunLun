@@ -159,3 +159,21 @@ def test_lookahead_features_do_not_cross_horizon():
     changed = future_features(q, SignalStore(ds2), norm, horizon=40,
                               allow_future_raw=True)
     np.testing.assert_array_equal(full.to_numpy(), changed.to_numpy())
+
+
+def test_foundation_probe_input_and_fake_timemoe():
+    from v3.foundation_probe import visible_probe_inputs, normalize_context, timemoe_surprise
+    seq = np.zeros((2,128,18), dtype=np.float32)
+    seq[:, :9, :9] = 0.5
+    seq[:, 9:] = 1.0
+    past, pm, future, fm = visible_probe_inputs(seq, channel=0, horizon=7)
+    assert past.shape == (2,96)
+    assert future.shape == (2,7)
+    norm, mu, scale = normalize_context(past, pm)
+    assert norm.shape == (2,96)
+    class MockTimeMoe:
+        def generate(self, inputs, max_new_tokens):
+            return torch.cat((inputs, torch.zeros((len(inputs), max_new_tokens))), dim=1)
+    features = timemoe_surprise(MockTimeMoe(), seq, channel=0, horizon=7)
+    assert features.shape == (2,2)
+    assert np.isfinite(features).all()
