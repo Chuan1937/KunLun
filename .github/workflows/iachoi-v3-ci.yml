@@ -24,4 +24,8 @@ jobs:
       - run: pip install -r IACHOI/requirements.txt
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pytest IACHOI/v3/tests -q
+      - run: python IACHOI/tools/make_demo_data.py --dest IACHOI/demo_data
+      - name: Tiny end-to-end chronological backtest (synthetic only)
+        working-directory: IACHOI
+        run: python -m v3.train backtest --data-dir demo_data --work-dir ci_v3 --epochs 1 --dim 32 --depth 1 --max-rows 64 --batch-size 32 --cpu
       - run: python -m compileall -q IACHOI/v3
