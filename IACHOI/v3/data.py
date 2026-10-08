@@ -190,6 +190,29 @@ def _weighted_lag_corr(xa, ya, valid, min_mass=8):
     return np.where(mass >= min_mass, numerator / denominator, 0.0)
 
 
+def lag_profile_over(window, indicator, j0, j1, min_mass=8, x_col=0):
+    """Signed 46-lag correlations pairing y[j] with x[j-lag] for j in [j0,j1].
+
+    Rows are zero/masked outside the visible boundary by ``SignalStore.window``
+    so causal and bidirectional modes fall out of the same routine. ``x_col``
+    selects the injection channel (0 vol, 1 liquid, 2 steam pressure).
+    """
+    j0, j1 = int(j0), int(j1)
+    if j1 < j0:
+        return np.zeros(46, dtype=np.float32)
+    if x_col not in (0, 1, 2):
+        raise ValueError("x_col must be 0, 1 or 2")
+    y_idx = np.arange(j0, j1 + 1)
+    lag = np.arange(46)
+    inj_idx = y_idx[None, :] - lag[:, None]
+    if inj_idx.min() < 0 or y_idx.max() >= len(window):
+        raise ValueError("Window too short for profile")
+    xa = window[inj_idx, x_col]
+    ya = window[y_idx[None, :], 4 + indicator]
+    valid = window[inj_idx, 9 + x_col] * window[y_idx[None, :], 13 + indicator]
+    return _weighted_lag_corr(xa, ya, valid, min_mass=min_mass).astype(np.float32)
+
+
 def lag_profile(window, indicator):
     """46 signed correlation features from *past* injection and producer signal.
 
@@ -197,15 +220,9 @@ def lag_profile(window, indicator):
     No label data, and no raw future needed for this part.
     """
     center = 95  # default lookback=96
-    y_idx = np.arange(center - 31, center + 1)
-    lag = np.arange(46)
-    inj_idx = y_idx[None, :] - lag[:, None]
-    if inj_idx.min() < 0 or center >= len(window):
-        raise ValueError("Sequence needs >=78 days of lookback")
-    xa = window[inj_idx, 0]
-    ya = window[y_idx[None, :], 4 + indicator]
-    valid = window[inj_idx, 9] * window[y_idx[None, :], 13 + indicator]
-    return _weighted_lag_corr(xa, ya, valid).astype(np.float32)
+    if center >= len(window):
+        raise ValueError("Sequence needs >=96 days of lookback")
+    return lag_profile_over(window, indicator, center - 31, center)
 
 
 def lag_profile_forward(window, indicator, forward=32):
@@ -218,22 +235,15 @@ def lag_profile_forward(window, indicator, forward=32):
     forward = int(forward)
     if forward < 1:
         raise ValueError("forward must be >= 1")
-    y_idx = np.arange(center, center + forward)
-    lag = np.arange(46)
-    inj_idx = y_idx[None, :] - lag[:, None]
-    if inj_idx.min() < 0 or y_idx.max() >= len(window):
-        raise ValueError("Sequence too short for the forward lag profile")
-    xa = window[inj_idx, 0]
-    ya = window[y_idx[None, :], 4 + indicator]
-    valid = window[inj_idx, 9] * window[y_idx[None, :], 13 + indicator]
-    return _weighted_lag_corr(xa, ya, valid).astype(np.float32)
+    return lag_profile_over(window, indicator, center, center + forward - 1)
 
 
 class LagDataset(Dataset):
     """All samples must have a forecast origin. No label from query enters features."""
     def __init__(self, store, labels, queries, *, horizon=92,
                  allow_future_raw=False, norm_cutoff=None,
-                 with_forward_profile=False, forward=32):
+                 with_forward_profile=False, forward=32,
+                 lookahead=32, compute_profiles=True):
         q = queries.reset_index(drop=True)
         if "origin" not in q or not len(q):
             raise ValueError("queries require origin and at least one row")
@@ -244,6 +254,8 @@ class LagDataset(Dataset):
         self.future = bool(allow_future_raw)
         self.with_forward = bool(with_forward_profile)
         self.forward = int(forward)
+        self.lookahead = int(lookahead)
+        self.compute_profiles = bool(compute_profiles)
         cut = (day(norm_cutoff) if norm_cutoff is not None else
                min(day(x) for x in q.origin))
         self.normalizer = store.normalizer(cut)
@@ -253,9 +265,11 @@ class LagDataset(Dataset):
     def __len__(self):
         return len(self.q)
 
-    def __getitem__(self, i):
+    def sequence_only(self, i):
+        """Window/history/key tuple without CPU profile computation."""
         r = self.q.iloc[i]
         snapshot = Window(origin=r.origin, horizon_days=self.horizon,
+                          lookahead=self.lookahead,
                           allow_future_raw=self.future)
         indicator = INDICATORS.index(str(r.PROD_INDICATOR))
         series = self.store.window(r.WELL_GROUP_NAME, r.PROD_DATE,
@@ -263,13 +277,51 @@ class LagDataset(Dataset):
         h = self.history.features(r.WELL_GROUP_NAME, r.PROD_INDICATOR,
                                   r.origin, r.PROD_DATE)
         target = int(r.OPTIMAL_LAG_DAYS) if self.has_targets else -1
-        past = lag_profile(series, indicator)
-        if self.with_forward:
-            fwd = lag_profile_forward(series, indicator, self.forward)
-            return (series, past, fwd, h, np.int64(indicator),
-                    np.int64(group_hash(r.WELL_GROUP_NAME)), np.int64(target))
-        return (series, past, h, np.int64(indicator),
+        return (series, h, np.int64(indicator),
                 np.int64(group_hash(r.WELL_GROUP_NAME)), np.int64(target))
+
+    def __getitem__(self, i):
+        series, h, indicator, group, target = self.sequence_only(i)
+        if not self.compute_profiles:
+            # the network computes the profiles from the sequence on its own
+            # device; dummy zeros keep the collate shape stable.
+            dummy = np.zeros(46, dtype=np.float32)
+            if self.with_forward:
+                return (series, dummy, dummy, h, indicator, group, target)
+            return (series, dummy, h, indicator, group, target)
+        past = lag_profile(series, int(indicator))
+        if self.with_forward:
+            fwd = lag_profile_forward(series, int(indicator), self.forward)
+            return (series, past, fwd, h, indicator, group, target)
+        return (series, past, h, indicator, group, target)
+
+
+class SequenceCache:
+    """Materialize every sample once so epochs run from dense arrays.
+
+    The arrays are moved to the GPU by the trainer; per-epoch CPU work becomes
+    a single shuffle and slice. No labels beyond ``origin`` are involved.
+    """
+
+    def __init__(self, dataset: LagDataset, verbose=False):
+        n = len(dataset)
+        s = 96 + dataset.lookahead
+        self.seq = np.zeros((n, s, 18), dtype=np.float32)
+        self.history = np.zeros((n, 7), dtype=np.float32)
+        self.ind = np.zeros(n, dtype=np.int64)
+        self.group = np.zeros(n, dtype=np.int64)
+        self.target = np.full(n, -1, dtype=np.int64)
+        self.has_targets = dataset.has_targets
+        self.lookahead = dataset.lookahead
+        for i in range(n):
+            if verbose and i and i % 10000 == 0:
+                print(f"[cache] {i}/{n}", flush=True)
+            (self.seq[i], self.history[i], self.ind[i], self.group[i],
+             self.target[i]) = dataset.sequence_only(i)
+        self.n = n
+
+    def __len__(self):
+        return self.n
 
 
 def chronological_scenes(labels, cutoff, *, horizon=92, stride=21,

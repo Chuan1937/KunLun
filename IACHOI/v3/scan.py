@@ -1,0 +1,289 @@
+"""E1b: bidirectional lag-scan GBDT with visual 46-lag profiles.
+
+For every (group, target day, indicator, forecast origin) query we build the
+full correlation profile corr(x[j-lag], y[j]) over several windows around the
+target day, using provided raw observations up to origin+H when
+``--bidirectional`` is set (never any label after origin). The profiles plus
+event/history features are fed to the same three-head LightGBM protocol as V2
+plus a 46-class posterior head.
+
+python -m v3.scan --data-dir ./data --work-dir runs_scan_causal
+python -m v3.scan --data-dir ./data --work-dir runs_scan_bi --bidirectional
+"""
+from __future__ import annotations
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from features import read_dataset, attach_history
+from run import training_queries, fit_models, predict_heads
+from scoring import official_score, threshold_decision, select_threshold_decision
+from v3.data import (SignalStore, Window, lag_profile_over, INDICATORS,
+                     group_hash)
+
+PROFILES = {
+    "past": (64, 95),     # t-31 .. t
+    "fwd": (96, 140),     # t+1 .. t+45 (visible only in bidirectional mode)
+    "sym": (50, 140),     # t-45 .. t+45
+    "wide": (3, 140),     # full observed window t-92 .. t+45
+    "prev": (3, 62),      # t-92 .. t-33 (one cycle back)
+}
+LAG_SUMMARY = (0, 1, 2, 3, 4, 7, 14, 21, 28, 35, 44)
+
+
+def profile_summary(prof, tag):
+    out = {}
+    a = np.asarray(prof, np.float64)
+    absmax = int(np.argmax(np.abs(a)))
+    out[f"{tag}_argmax"] = int(np.argmax(a))
+    out[f"{tag}_argmax_abs"] = absmax
+    out[f"{tag}_max"] = float(a.max())
+    out[f"{tag}_min"] = float(a.min())
+    out[f"{tag}_absmax"] = float(np.abs(a).max())
+    top = np.sort(np.abs(a))[-3:]
+    out[f"{tag}_top3_mean"] = float(top.mean())
+    p = np.exp(6.0 * np.abs(a))
+    p /= p.sum()
+    out[f"{tag}_entropy"] = float(-(p * np.log(p + 1e-12)).sum())
+    out[f"{tag}_short_mass"] = float(a[:4].mean() - a[4:].mean())
+    for lag in LAG_SUMMARY:
+        out[f"{tag}_c{lag}"] = float(a[lag])
+    # correlation between long segment profile shape and a decaying pattern
+    out[f"{tag}_long_energy"] = float((a[4:] ** 2).mean())
+    out[f"{tag}_short_energy"] = float((a[:4] ** 2).mean())
+    return out
+
+
+def event_features(seq):
+    """Mask-aware event features from the visible part of the sequence."""
+    out = {}
+    inj_mask, inj_val = seq[:, 9], seq[:, 0]
+    active = (inj_mask > 0) & (inj_val > 0)
+    past = active[:96]
+    future = active[96:]
+    idx = np.flatnonzero(past)
+    out["ev_days_since_inj"] = float(95 - idx[-1]) if len(idx) else -1.0
+    fidx = np.flatnonzero(future)
+    out["ev_days_to_inj"] = float(fidx[0] + 1) if len(fidx) else -1.0
+    run = 0
+    for k in range(95, -1, -1):
+        if past[k]:
+            run += 1
+        else:
+            break
+    out["ev_run_len"] = float(run)
+    out["ev_active_30"] = float(past[66:].mean())
+    out["ev_active_90"] = float(past.mean())
+    out["ev_future_active"] = float(future.mean()) if len(future) else 0.0
+    out["ev_vol_sum_past30"] = float(np.abs(seq[66:96, 0]).sum())
+    out["ev_vol_sum_future45"] = float(np.abs(seq[96:, 0]).sum())
+    n_fut = max(int((seq[96:, 9] > 0).sum()), 1)
+    out["ev_vol_mean_future45"] = float(np.abs(seq[96:, 0]).sum() / n_fut
+                                        if (seq[96:, 9] > 0).any() else 0.0)
+    prod_val = seq[:, 4]
+    prod_mask = seq[:, 13]
+    fut = np.where(prod_mask[96:] > 0, prod_val[96:], -np.inf)
+    if np.isfinite(fut).any():
+        pos = int(np.argmax(fut))
+        out["ev_prod_peak_days"] = float(pos + 1)
+        out["ev_prod_peak_val"] = float(fut[pos])
+    else:
+        out["ev_prod_peak_days"] = -1.0
+        out["ev_prod_peak_val"] = 0.0
+    pastv = np.where(prod_mask[:96] > 0, prod_val[:96], np.nan)
+    with np.errstate(invalid="ignore"):
+        out["ev_prod_mean_past30"] = float(np.nanmean(pastv[66:96])) if np.isfinite(pastv[66:96]).any() else 0.0
+        out["ev_prod_last"] = float(pastv[95]) if np.isfinite(pastv[95]) else 0.0
+    return out
+
+
+def build_features(queries, store, norm, *, horizon, allow_future,
+                   features_spec=("vol", "pres")):
+    q = queries.reset_index(drop=True)
+    rows = []
+    for r in q.itertuples(index=False):
+        snap = Window(origin=getattr(r, "origin"), horizon_days=horizon,
+                      lookahead=45, allow_future_raw=allow_future)
+        indicator = INDICATORS.index(str(r.PROD_INDICATOR))
+        seq = store.window(r.WELL_GROUP_NAME, r.PROD_DATE, snap, norm)
+        f = event_features(seq)
+        for name, (j0, j1) in PROFILES.items():
+            for tag, x_col in (("x0", 0), ("x2", 2)) if name in ("past", "sym", "wide") else (("x0", 0),):
+                prof = lag_profile_over(seq, indicator, j0, j1, x_col=x_col)
+                f.update(profile_summary(prof, f"{name}_{tag}"))
+                if name == "sym" and x_col == 0:
+                    # short/long routing margin at the peak
+                    f["sym_peak_minus_alt"] = float(
+                        prof[:4].max() - prof[4:].max()) if np.isfinite(prof).all() else 0.0
+        f["indicator_code"] = indicator
+        f["group_code"] = group_hash(r.WELL_GROUP_NAME)
+        rows.append(f)
+    return pd.DataFrame(rows).reset_index(drop=True)
+
+
+def fit_multiclass(x, y, *, trees, threads, seed):
+    from lightgbm import LGBMClassifier
+    model = LGBMClassifier(objective="multiclass", num_class=46,
+                           n_estimators=trees, learning_rate=0.05,
+                           num_leaves=23, min_child_samples=30,
+                           colsample_bytree=0.8, subsample=0.85,
+                           subsample_freq=1, reg_lambda=8.0, verbosity=-1,
+                           n_jobs=threads, random_state=seed)
+    model.fit(x, np.asarray(y, int))
+    return model
+
+
+def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda"):
+    """Same three heads as the V2 protocol, trained on GPU with XGBoost."""
+    import xgboost as xgb
+    x = np.asarray(x, dtype=np.float32)
+    y = np.asarray(y, dtype=int)
+    cls = (y <= 3).astype(int)
+    common = dict(n_estimators=trees, learning_rate=0.05, max_depth=5,
+                  min_child_weight=10, subsample=0.85, colsample_bytree=0.8,
+                  reg_lambda=8.0, tree_method="hist", device=device,
+                  n_jobs=threads, random_state=int(seed))
+    clf = xgb.XGBClassifier(objective="binary:logistic", **common)
+    sh = xgb.XGBRegressor(objective="reg:absoluteerror", **common)
+    lo = xgb.XGBRegressor(objective="reg:absoluteerror", **common)
+    clf.fit(x, cls)
+    sh.fit(x[cls == 1], y[cls == 1])
+    lo.fit(x[cls == 0], y[cls == 0])
+    return dict(clf=clf, short=sh, long=lo, features=list(range(x.shape[1])))
+
+
+def predict_xgb_heads(bundle, x):
+    x = np.asarray(x, dtype=np.float32)
+    p = bundle["clf"].predict_proba(x)[:, 1]
+    s = bundle["short"].predict(x)
+    l = bundle["long"].predict(x)
+    return np.clip(p, 0.001, 0.999), np.clip(s, 0, 3), np.clip(l, 4, 45)
+
+
+def fit_xgb_multiclass(x, y, *, trees, threads, seed, device="cuda"):
+    import xgboost as xgb
+    model = xgb.XGBClassifier(objective="multi:softprob", num_class=46,
+                              n_estimators=trees, learning_rate=0.05,
+                              max_depth=5, min_child_weight=10,
+                              subsample=0.85, colsample_bytree=0.8,
+                              reg_lambda=8.0, tree_method="hist",
+                              device=device, n_jobs=threads,
+                              random_state=int(seed))
+    model.fit(np.asarray(x, np.float32), np.asarray(y, int))
+    return model
+
+
+def ablate(args):
+    ds = read_dataset(args.data_dir, need_test=False)
+    labels = ds["labels"]
+    end = labels.PROD_DATE.max()
+    results = []
+    decisions = {}
+    for name, origin in (("calibration", end - pd.Timedelta(days=2*args.horizon)),
+                         ("audit", end - pd.Timedelta(days=args.horizon))):
+        historical = labels[labels.PROD_DATE <= origin].copy()
+        hold = labels[(labels.PROD_DATE > origin) &
+                      (labels.PROD_DATE <= origin + pd.Timedelta(days=args.horizon))].copy()
+        qtrain = training_queries(historical, origin, args.horizon, args.max_rows)
+        qval = hold.copy()
+        qval["origin"] = origin
+        raw_train = SignalStore({"inj": ds["inj"][ds["inj"].PROD_DATE <= origin],
+                                 "prod": ds["prod"][ds["prod"].PROD_DATE <= origin]})
+        raw_val = SignalStore({"inj": ds["inj"][ds["inj"].PROD_DATE <= origin + pd.Timedelta(days=args.horizon)],
+                               "prod": ds["prod"][ds["prod"].PROD_DATE <= origin + pd.Timedelta(days=args.horizon)]})
+        norm = raw_train.normalizer(origin)
+        xt = build_features(qtrain, raw_train, norm, horizon=args.horizon,
+                            allow_future=args.bidirectional)
+        xv = build_features(qval, raw_val, norm, horizon=args.horizon,
+                            allow_future=args.bidirectional)
+        ht = attach_history(qtrain, historical)
+        hv = attach_history(qval, historical)
+        for src, dst in (("hist_last", "hist_last"), ("hist_mean", "hist_mean"),
+                         ("hist_recent_mean", "hist_recent_mean"),
+                         ("hist_short_fraction", "hist_short_fraction"),
+                         ("hist_recent_short_fraction", "hist_recent_short_fraction"),
+                         ("forecast_day", "forecast_day")):
+            xt[src] = ht[dst].to_numpy()
+            xv[src] = hv[dst].to_numpy()
+        y_train = qtrain.OPTIMAL_LAG_DAYS.to_numpy(int)
+        y_val = hold.OPTIMAL_LAG_DAYS.to_numpy(int)
+        print(f"[scan] {name}: train={len(xt)} val={len(xv)} bidir={args.bidirectional}",
+              flush=True)
+
+        # strategy 1: V2-style three heads (GPU XGBoost by default)
+        if args.engine == "xgb":
+            bundle = fit_xgb_heads(xt, y_train, trees=args.trees,
+                                   threads=args.threads, seed=args.seed,
+                                   device=args.device)
+            p, s, l = predict_xgb_heads(bundle, xv)
+        else:
+            bundle = fit_models(xt, y_train, n_estimators=args.trees,
+                                threads=args.threads, seeds=(args.seed,))
+            p, s, l = predict_heads(bundle, xv)
+        if name == "calibration":
+            decisions["scan3"] = select_threshold_decision(y_val, p, s)
+        dec = decisions["scan3"]
+        pred = threshold_decision(p, s, dec["threshold"], dec["long_value"])
+        results.append(dict(window=name, strategy=f"scan3heads_{args.engine}",
+                            origin=str(origin.date()), n=len(y_val),
+                            bidirectional=args.bidirectional,
+                            **official_score(y_val, pred)))
+
+        # strategy 2: 46-class posterior + expected-utility decision
+        if args.engine == "xgb":
+            mc = fit_xgb_multiclass(xt, y_train, trees=max(150, args.trees // 2),
+                                    threads=args.threads, seed=args.seed,
+                                    device=args.device)
+        else:
+            mc = fit_multiclass(xt, y_train, trees=max(150, args.trees // 2),
+                                threads=args.threads, seed=args.seed)
+        post = mc.predict_proba(xv)
+        from v3.decoder import decide, select_bias
+        prior = float((historical.OPTIMAL_LAG_DAYS <= 3).mean())
+        if name == "calibration":
+            decisions["scan46"] = select_bias(y_val, post, prior, official_score)
+        bias = decisions.get("scan46", {}).get("bias", 0.0)
+        pred46 = decide(post, prior_short=prior, bias=bias)
+        results.append(dict(window=name, strategy="scan46",
+                            origin=str(origin.date()), n=len(y_val),
+                            bidirectional=args.bidirectional,
+                            **official_score(y_val, pred46)))
+        np.savez_compressed(
+            Path(args.work_dir) / f"scan_preds_{name}.npz",
+            y=y_val, p_short=p, pred_short=s, pred_long=l, posterior=post,
+            threshold=dec["threshold"], long_value=dec["long_value"],
+            bias=bias, prior=prior)
+        for r in results[-2:]:
+            print(f"[scan] {r['window']:12s} {r['strategy']:10s} "
+                  f"score={r['score']:.3f} acc={r['segment_accuracy']:.3f} "
+                  f"mae=({r['short_mae']:.2f},{r['long_mae']:.2f})", flush=True)
+    wd = Path(args.work_dir)
+    wd.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(results).to_csv(wd / "scan_ablation.csv", index=False)
+    (wd / "scan_decisions.json").write_text(
+        json.dumps(decisions, indent=2, default=float), encoding="utf8")
+    print("[scan] audit is read-only; thresholds chosen on calibration only",
+          flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data-dir", default="./data")
+    ap.add_argument("--work-dir", default="./runs_scan")
+    ap.add_argument("--bidirectional", action="store_true")
+    ap.add_argument("--horizon", type=int, default=92)
+    ap.add_argument("--max-rows", type=int, default=70000)
+    ap.add_argument("--trees", type=int, default=350)
+    ap.add_argument("--threads", type=int, default=16)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--engine", choices=["xgb", "lgbm"], default="xgb",
+                    help="xgb = XGBoost on GPU; lgbm = the CPU V2 protocol")
+    ap.add_argument("--device", default="cuda", help="XGBoost device")
+    ablate(ap.parse_args())
+
+
+if __name__ == "__main__":
+    main()

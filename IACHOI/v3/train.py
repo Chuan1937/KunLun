@@ -10,6 +10,7 @@ No existing V2 files are modified, and no unverified score is claimed.
 from __future__ import annotations
 import argparse
 import json
+import os
 import random
 from pathlib import Path
 import zipfile
@@ -19,9 +20,14 @@ import pandas as pd
 import torch
 from torch.utils.data import DataLoader
 
+# Some servers have a mismatched cuDNN/driver build where only non-cuDNN
+# kernels initialize (CUDNN_STATUS_NOT_INITIALIZED). Opt out via env var.
+if os.environ.get("V3_DISABLE_CUDNN") == "1":
+    torch.backends.cudnn.enabled = False
+
 from features import read_dataset
 from scoring import official_score
-from v3.data import LagDataset, SignalStore, chronological_scenes
+from v3.data import LagDataset, SequenceCache, SignalStore, chronological_scenes
 from v3.decoder import decide, select_bias
 from v3.model import DualStreamLagTransformer, ordinal_loss
 
@@ -40,16 +46,54 @@ def make_loader(dataset, args, shuffle=False):
                       persistent_workers=args.workers > 0)
 
 
+def _device_tensors(cache, device):
+    return dict(
+        seq=torch.from_numpy(cache.seq).to(device),
+        history=torch.from_numpy(cache.history).to(device),
+        ind=torch.from_numpy(cache.ind).to(device),
+        group=torch.from_numpy(cache.group).to(device),
+        target=torch.from_numpy(cache.target).to(device))
+
+
 def train_one_model(train_data, args):
     seed_everything(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() and
                           not args.cpu else "cpu")
-    forward = bool(getattr(train_data, "with_forward", False))
-    net = DualStreamLagTransformer(dim=args.dim, depth=args.depth,
-                                   forward_profile=forward).to(device)
+    forward = bool(getattr(args, "bidirectional", False))
+    lookahead = int(getattr(args, "lookahead", 45))
+    net = DualStreamLagTransformer(
+        dim=args.dim, depth=args.depth, forward_profile=forward,
+        profiles_in_model=True, lookahead=lookahead).to(device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=0.03)
-    loader = make_loader(train_data, args, shuffle=True)
     net.train()
+    if isinstance(train_data, SequenceCache):
+        # Everything lives on the GPU: one shuffle + slice per batch.
+        t = _device_tensors(train_data, device)
+        n = train_data.n
+        if not t["target"].ge(0).all():
+            raise ValueError("Training targets missing")
+        for epoch in range(args.epochs):
+            perm = torch.randperm(n, device=device)
+            totals = 0.
+            steps = 0
+            for k in range(0, n, args.batch_size):
+                idx = perm[k:k + args.batch_size]
+                optimizer.zero_grad(set_to_none=True)
+                logits = net(t["seq"][idx], None, t["history"][idx],
+                             t["ind"][idx], t["group"][idx], None)
+                loss = ordinal_loss(logits, t["target"][idx])
+                if not torch.isfinite(loss):
+                    raise FloatingPointError("Non-finite loss")
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+                optimizer.step()
+                totals += float(loss.detach())
+                steps += 1
+            print(f"[v3] epoch {epoch+1}/{args.epochs}, "
+                  f"loss={totals/max(steps,1):.4f}", flush=True)
+        net.eval()
+        return net
+    loader = make_loader(train_data, args, shuffle=True)
     for epoch in range(args.epochs):
         totals = 0.
         steps = 0
@@ -89,6 +133,14 @@ def train_one_model(train_data, args):
 def infer(net, dataset, args):
     device = next(net.parameters()).device
     out = []
+    if isinstance(dataset, SequenceCache):
+        t = _device_tensors(dataset, device)
+        for k in range(0, dataset.n, args.batch_size):
+            sl = slice(k, k + args.batch_size)
+            logits = net(t["seq"][sl], None, t["history"][sl], t["ind"][sl],
+                         t["group"][sl], None)
+            out.append(logits.softmax(-1).cpu().numpy())
+        return np.concatenate(out, axis=0)
     for batch in make_loader(dataset, args):
         if len(batch) == 7:
             seq, lag, fwd, history, ind, group, _ = batch
@@ -128,14 +180,15 @@ def fit_at_origin(ds, origin, args):
     # Restrict train raw to outer training cutoff, even when future observations
     # for the validation window exist in the downloaded full data.
     train_store = build_store(ds, raw_cutoff=origin)
-    forward_days = int(getattr(args, "forward", 32))
+    forward_days = int(getattr(args, "lookahead", 45))
     train = LagDataset(train_store, historical, scenes, horizon=args.horizon,
                        allow_future_raw=args.bidirectional, norm_cutoff=origin,
-                       with_forward_profile=args.bidirectional,
-                       forward=forward_days)
+                       with_forward_profile=False,
+                       lookahead=forward_days, compute_profiles=False)
     print(f"[v3] origin={origin.date()} train scenes={len(train)}, "
           f"bidirectional={args.bidirectional}", flush=True)
-    model = train_one_model(train, args)
+    cache = SequenceCache(train, verbose=True)
+    model = train_one_model(cache, args)
     norm = train.normalizer
     return model, historical, norm
 
@@ -155,11 +208,12 @@ def validate_at_origin(ds, origin, args):
     val_data = LagDataset(val_store, historical, hold,
                           horizon=args.horizon, allow_future_raw=args.bidirectional,
                           norm_cutoff=origin,
-                          with_forward_profile=args.bidirectional,
-                          forward=int(getattr(args, "forward", 32)))
+                          with_forward_profile=False,
+                          lookahead=int(getattr(args, "lookahead", 45)),
+                          compute_profiles=False)
     # Match normalization to the fit dataset, which observes only <= origin.
     val_data.normalizer = norm
-    q = infer(net, val_data, args)
+    q = infer(net, SequenceCache(val_data), args)
     y = hold.OPTIMAL_LAG_DAYS.to_numpy(dtype=int)
     prior = np.clip((historical.OPTIMAL_LAG_DAYS <= 3).mean(), 0.1, 0.9)
     return y, q, float(prior), hold
@@ -197,11 +251,15 @@ def final_train(ds, args):
     else:
         print("[v3] WARNING no calibration found, using fixed bias=0", flush=True)
         bias = 0.0
+    lookahead = int(getattr(args, "lookahead", 45))
     metadata = dict(model_config=dict(dim=args.dim, depth=args.depth,
-                                      forward_profile=bool(args.bidirectional)),
+                                      forward_profile=bool(args.bidirectional),
+                                      profiles_in_model=True,
+                                      lookahead=lookahead,
+                                      patches=(96 + lookahead) // 8),
                     origin=str(origin.date()), horizon=args.horizon,
                     bidirectional=bool(args.bidirectional),
-                    forward_days=int(getattr(args, "forward", 32)),
+                    forward_days=lookahead,
                     prior_short=float((historical.OPTIMAL_LAG_DAYS<=3).mean()),
                     bias=bias, seed=args.seed,
                     norm_mu=norm[0].tolist(), norm_scale=norm[1].tolist())
@@ -232,20 +290,31 @@ def predict_with_checkpoint(data_dir, checkpoint, output, batch_size=256,
         raise ValueError("Test targets exceed trained forecast horizon")
     q["origin"] = origin
     store = build_store(ds, raw_cutoff=origin+pd.Timedelta(days=meta["horizon"]))
-    forward_profile = bool(meta.get("bidirectional", False))
+    cfg = dict(meta["model_config"])
+    if "profiles_in_model" not in cfg:  # legacy checkpoint compatibility
+        cfg["profiles_in_model"] = False
+        cfg.setdefault("lookahead", 32)
+        cfg.setdefault("patches", 16)
+    lookahead = int(cfg.get("lookahead", meta.get("forward_days", 45)))
+    profiles_in_model = bool(cfg["profiles_in_model"])
     dataset = LagDataset(store, ds["labels"], q, horizon=meta["horizon"],
                          allow_future_raw=meta["bidirectional"],
                          norm_cutoff=origin,
-                         with_forward_profile=forward_profile,
-                         forward=int(meta.get("forward_days", 32)))
+                         with_forward_profile=bool(meta["bidirectional"]),
+                         forward=lookahead,
+                         lookahead=lookahead,
+                         compute_profiles=not profiles_in_model)
     dataset.normalizer = (np.asarray(meta["norm_mu"], np.float32),
                           np.asarray(meta["norm_scale"], np.float32))
     opts = argparse.Namespace(batch_size=batch_size, workers=workers)
     device = torch.device("cuda" if torch.cuda.is_available() and not cpu else "cpu")
-    net = DualStreamLagTransformer(**meta["model_config"]).to(device)
+    net = DualStreamLagTransformer(**cfg).to(device)
     net.load_state_dict(saved["weights"], strict=True)
     net.eval()
-    posterior = infer(net, dataset, opts)
+    if profiles_in_model:
+        posterior = infer(net, SequenceCache(dataset), opts)
+    else:
+        posterior = infer(net, dataset, opts)
     values = decide(posterior, meta["prior_short"], meta["bias"])
     if len(values) != len(template) or len(values) != 11020:
         raise ValueError(f"Expected 11020 test targets, got {len(values)}")
@@ -285,18 +354,19 @@ def main():
     ap.add_argument("--data-dir", default="./data")
     ap.add_argument("--work-dir", default="./runs_v3")
     ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--batch-size", type=int, default=512)
     ap.add_argument("--max-rows", type=int, default=70000)
     ap.add_argument("--stride", type=int, default=21)
     ap.add_argument("--horizon", type=int, default=92)
+    ap.add_argument("--lookahead", type=int, default=45,
+                    help="Days of provided raw observations after the target "
+                         "visible in the sequence and forward lag profile")
     ap.add_argument("--dim", type=int, default=96)
     ap.add_argument("--depth", type=int, default=2)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--workers", type=int, default=0)
     ap.add_argument("--cpu", action="store_true")
-    ap.add_argument("--forward", type=int, default=32,
-                    help="Days of provided raw observations after the target used by the forward lag profile")
     ap.add_argument("--bidirectional", action="store_true",
                     help="Use known future RAW observations through origin+H; only if contest permits")
     args = ap.parse_args()

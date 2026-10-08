@@ -5,12 +5,16 @@ import torch.nn.functional as F
 
 
 class DualStreamLagTransformer(nn.Module):
-    def __init__(self, dim=96, heads=4, depth=2, dropout=0.10, patches=16,
-                 forward_profile=False):
+    def __init__(self, dim=96, heads=4, depth=2, dropout=0.10, patches=None,
+                 forward_profile=False, profiles_in_model=True, lookahead=45):
         super().__init__()
         if dim % heads:
             raise ValueError("dim must be divisible by heads")
         self.forward_profile = bool(forward_profile)
+        self.profiles_in_model = bool(profiles_in_model)
+        self.lookahead = int(lookahead)
+        if patches is None:
+            patches = (96 + self.lookahead) // 8
         self.patches = int(patches)
         self.inj_patch = nn.Conv1d(8, dim, kernel_size=8, stride=8)
         self.prod_patch = nn.Conv1d(10, dim, kernel_size=8, stride=8)
@@ -49,13 +53,51 @@ class DualStreamLagTransformer(nn.Module):
         all_pad = pad.all(dim=1, keepdim=True)
         return pad & ~all_pad
 
+    @staticmethod
+    def _torch_lag_profile(sequence, indicator, j0, j1, min_mass=8):
+        """Batched mask-weighted 46-lag correlation on the sequence device.
+
+        sequence [B,S,18]; indicator [B] long. Returns [B,46] float32.
+        """
+        b, s, _ = sequence.shape
+        device = sequence.device
+        lag = torch.arange(46, device=device)
+        y_idx = torch.arange(int(j0), int(j1) + 1, device=device)
+        inj_idx = (y_idx.unsqueeze(0) - lag.unsqueeze(1)).long()  # [46,W]
+        x = sequence[:, :, 0]                                   # [B,S]
+        ind = indicator.long().view(b, 1, 1).expand(b, s, 1)
+        y = sequence.gather(2, (4 + ind)).squeeze(2)            # [B,S]
+        vx_all = sequence[:, :, 9]
+        vy_all = sequence.gather(2, (13 + ind)).squeeze(2)      # [B,S]
+        xa = x[:, inj_idx]                                      # [B,46,W]
+        ya = y[:, y_idx].unsqueeze(1)                           # [B,1,W]
+        vx = vx_all[:, inj_idx]
+        vy = vy_all[:, y_idx].unsqueeze(1)
+        valid = vx * vy
+        mass = valid.sum(-1)
+        denom_n = mass.clamp(min=1.0)
+        mx = (xa * valid).sum(-1) / denom_n
+        my = (ya * valid).sum(-1) / denom_n
+        x0 = (xa - mx.unsqueeze(-1)) * valid
+        y0 = (ya - my.unsqueeze(-1)) * valid
+        num = (x0 * y0).sum(-1)
+        den = ((x0 * x0).sum(-1) * (y0 * y0).sum(-1)).sqrt() + 1e-6
+        corr = num / den
+        return torch.where(mass >= min_mass, corr,
+                           torch.zeros_like(corr))
+
     def forward(self, sequence, lag_corr, history, indicator, group,
                 lag_corr_fwd=None):
-        """sequence [B,S,18]; lag_corr [B,46]; output [B,46]."""
+        """sequence [B,S,18]; lag_corr [B,46] or None (computed here); [B,46]."""
         if sequence.ndim != 3 or sequence.size(2) != 18:
             raise ValueError("Expected [batch,seq,18] raw values plus masks")
         if sequence.size(1) < self.patches * 8:
             raise ValueError("Sequence shorter than patch grid")
+        if self.profiles_in_model and lag_corr is None:
+            lag_corr = self._torch_lag_profile(sequence, indicator, 64, 95)
+            if self.forward_profile:
+                lag_corr_fwd = self._torch_lag_profile(
+                    sequence, indicator, 96, 96 + self.lookahead - 1)
         inj_cols = [0, 1, 2, 3, 9, 10, 11, 12]
         prod_cols = [4, 5, 6, 7, 8, 13, 14, 15, 16, 17]
         inj = self.inj_patch(sequence[:, :, inj_cols].transpose(1, 2)).transpose(1, 2)

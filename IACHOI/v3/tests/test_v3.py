@@ -103,7 +103,7 @@ def test_dataset_shapes_and_lag_profile():
 
 
 def test_model_posterior_and_gradient():
-    model = DualStreamLagTransformer(dim=32, depth=1, heads=4)
+    model = DualStreamLagTransformer(dim=32, depth=1, heads=4, lookahead=32)
     x = torch.randn(3, 128, 18)
     correlation = torch.randn(3, 46)
     h = torch.randn(3, 7)
@@ -118,7 +118,7 @@ def test_model_posterior_and_gradient():
 
 def test_model_forward_profile_and_mask_padding():
     model = DualStreamLagTransformer(dim=32, depth=1, heads=4,
-                                     forward_profile=True)
+                                     forward_profile=True, lookahead=32)
     x = torch.randn(2, 128, 18)
     x[:, :, 9:] = 0.0          # everything unobserved: padding must not NaN
     x[0, :, 9] = 1.0
@@ -129,6 +129,22 @@ def test_model_forward_profile_and_mask_padding():
     assert torch.isfinite(out).all()
     pad = DualStreamLagTransformer._patch_padding(torch.zeros(1, 128, dtype=torch.bool))
     assert not pad.any()  # all-invalid days never mask every attention key
+
+
+def test_model_profiles_in_model_match_numpy():
+    from v3.data import lag_profile
+    torch.manual_seed(3)
+    seq = torch.randn(2, 141, 18)
+    seq[:, :, 9:] = 1.0
+    model = DualStreamLagTransformer(dim=32, depth=1, heads=4,
+                                     profiles_in_model=True, lookahead=45)
+    for ind in (0, 2, 4):
+        got = model._torch_lag_profile(seq, torch.tensor([ind, ind]), 64, 95)
+        want = np.stack([lag_profile(seq[i].numpy(), ind) for i in range(2)])
+        np.testing.assert_allclose(got.numpy(), want, atol=1e-4)
+    out = model(seq, None, torch.randn(2, 7), torch.tensor([0, 1]),
+                torch.tensor([1, 2]), None)
+    assert out.shape == (2, 46) and torch.isfinite(out).all()
 
 
 def test_decoder_scores_and_probabilities():

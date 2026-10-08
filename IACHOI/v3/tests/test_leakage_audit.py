@@ -307,6 +307,33 @@ def test_lagdataset_forward_profile_flag():
     assert np.isfinite(item_bi[2]).all()
 
 
+def test_sequence_cache_matches_dataset():
+    from v3.data import LagDataset, SequenceCache
+    ds = frames()
+    labels = labels_frame()
+    query = pd.DataFrame([
+        dict(WELL_GROUP_NAME="A", PROD_INDICATOR="OIL_PROD_DAILY",
+             INJ_INDICATOR="INJ_VOL_DAILY",
+             PROD_DATE=pd.Timestamp("2025-06-10"),
+             origin=pd.Timestamp("2025-06-01"), OPTIMAL_LAG_DAYS=2),
+        dict(WELL_GROUP_NAME="B", PROD_INDICATOR="WATER_CUT",
+             INJ_INDICATOR="INJ_VOL_DAILY",
+             PROD_DATE=pd.Timestamp("2025-06-12"),
+             origin=pd.Timestamp("2025-06-01"), OPTIMAL_LAG_DAYS=7),
+    ])
+    data = LagDataset(SignalStore(ds), labels, query, horizon=60,
+                      allow_future_raw=True, norm_cutoff="2025-06-01",
+                      lookahead=45, compute_profiles=False)
+    cache = SequenceCache(data)
+    assert cache.seq.shape == (2, 141, 18)
+    assert cache.history.shape == (2, 7)
+    np.testing.assert_array_equal(cache.target, [2, 7])
+    series, h, ind, group, target = data.sequence_only(0)
+    np.testing.assert_array_equal(cache.seq[0], series)
+    np.testing.assert_array_equal(cache.history[0], h)
+    assert cache.ind[1] == 2 and target == 2
+
+
 # --------------------------------------------------------------- decoder ----
 
 def test_decoder_simplex_and_routing():
