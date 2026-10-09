@@ -134,6 +134,12 @@ python -m v3.nested_backtest --data-dir ./data --work-dir runs_v3_nested/full \
   --max-bin 128 --state-fusion --state-trees 200 --device cuda
 python -m v3.selftrain_probe --data-dir ./data --work-dir runs_v3_probe
 
+# Parallel CPU-cluster families (46d x3 + 92d x2, group-holdout variant);
+# results corroborate the 92d self-training gain on an independent host.
+python -m v3.nested_protocol_cpu --data-dir ./data --families 46 \
+  --work-dir runs_v3_agent/nested/w46 --threads 52 --device cpu
+python -m v3.nested_protocol_cpu --summarize --work-dir runs_v3_agent/nested
+
 # label-mechanism probes (negative results documented in V3_REPORT.md)
 python -m v3.profile_vs_labels
 python -m v3.phase_hypothesis

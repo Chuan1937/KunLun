@@ -56,6 +56,8 @@ def main():
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--out", default=None)
     ap.add_argument("--python", default=sys.executable)
+    ap.add_argument("--timeout", type=int, default=7200,
+                    help="Seconds allowed for the packaged predict.py")
     ap.add_argument("--tmp-dir", default=None,
                     help="Explicit temp root; default is the system tempdir")
     ap.add_argument("--keep", action="store_true")
@@ -74,6 +76,8 @@ def main():
             raise FileNotFoundError(p)
 
     tmp_root = Path(args.tmp_dir) if args.tmp_dir else None
+    if tmp_root is not None:
+        tmp_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="v3_repro_", dir=tmp_root))
     report = dict(work_dir=str(work), tmp_root=str(tmp_root) if tmp_root
                   else tempfile.gettempdir(),
@@ -99,7 +103,7 @@ def main():
         if args.force_cpu:
             env["CUDA_VISIBLE_DEVICES"] = ""
         proc = subprocess.run(cmd, cwd=work / "code", capture_output=True,
-                              text=True, timeout=7200, env=env)
+                              text=True, timeout=args.timeout, env=env)
         report["predict_returncode"] = proc.returncode
         report["predict_stdout_tail"] = proc.stdout[-1500:]
         report["predict_stderr_tail"] = proc.stderr[-1500:]
