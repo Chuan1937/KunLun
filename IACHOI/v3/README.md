@@ -1,10 +1,14 @@
 # IACHOI V3 — Cross-stream lag Transformer (research, not leaderboard submission yet)
 
-> **V3 execution results (2026-10-08)**: see [`../V3_REPORT.md`](../V3_REPORT.md).
-> Local best (92-day audit window): **scanv2_causal = 58.41** vs V2 baseline 55.25
-> (+3.16); 46-day window: 60.35 causal / 61.27 bidirectional. The final
-> submission artifacts live in `runs_v3_agent/final_scan_causal/submission/`
-> (server-local, gitignored). Bidirectional raw lookahead gave **no stable
+> **V3 execution results (2026-10-08, updated 2026-10-09)**: see
+> [`../V3_REPORT.md`](../V3_REPORT.md); §6.5 has the nested rolling-origin
+> re-evaluation. Audit-window numbers (58.41–59.62 / 60.35–62.57) are
+> **exploratory** (self-training hyper-parameters were selected on that
+> window); the independent evidence is nested: all five non-overlapping outer
+> windows are >= baseline (mean time gain +0.68, group-holdout +0.74).
+> The final submission artifacts live in
+> `runs_v3_agent/final_scan_causal_v4/submission/` (server-local, gitignored).
+> Bidirectional raw lookahead gave **no stable
 > gain**; the recommended model is the causal lag-scan GBDT.
 
 This implementation **does not replace V2**. It has not been trained on the official dataset in this PR. Previous V2 **audit = 55.25**, not a V3 score. 75.9088 (first-place A board) / 80 points are **targets**, not promises.

@@ -46,6 +46,16 @@ python predict.py --data_dir /path/to/data --output ./test_optimal_lag_days.csv
 - result CSV SHA256：`6682085650d865fbed45afc37782ae011cdae84c543633ec2d56e0b55bd93637`
 - 独立复现 CSV SHA256：`6682085650d865fbed45afc37782ae011cdae84c543633ec2d56e0b55bd93637`
 
+## 本地回测记录（全部为本地严格时间回测，非平台成绩）
+
+- exploratory 92d audit (v4 probe)：59.62（alpha/rounds were selected on this window; not independent）
+- exploratory 46d recent subset (v4 probe)：62.57（subset of the audit span; not independent）
+- nested f1_46 outer (2025-10-14..2025-11-29)：70.718（baseline=70.026, gain=+0.692, config=a0.1_r2, group-holdout gain=+1.538）
+- nested f2_46 outer (2025-11-29..2026-01-14)：64.686（baseline=64.105, gain=+0.581, config=a0.3_r2, group-holdout gain=+0.877）
+- nested f3_46 outer (2026-01-14..2026-03-01)：62.297（baseline=60.993, gain=+1.304, config=a0.3_r1, group-holdout gain=+1.169）
+- nested g0_92_lowdata outer (2025-08-29..2025-11-29)：62.62（baseline=62.620, gain=+0.000, config=baseline, group-holdout gain=+0.000）
+- nested g1_92 outer (2025-11-29..2026-03-01)：59.512（baseline=58.687, gain=+0.825, config=a0.3_r2, group-holdout gain=+0.128）
+
 ## 声明
 
 - 未使用测试隐藏标签；测试期原始观测的使用边界与赛题提供一致。
