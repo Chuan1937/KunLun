@@ -1,4 +1,4 @@
-"""P6: train the final lag-scan GBDT on all usable labels and predict the test set.
+"""P6: train the final lag-scan GBDT on usable labels and predict the test set.
 
 Usage:
   python -m v3.scan_final train   --data-dir ./data --work-dir runs_final --seeds 42 52 62
@@ -15,7 +15,6 @@ No labels from the test period exist and none are used.
 from __future__ import annotations
 import argparse
 import json
-import shutil
 import zipfile
 from pathlib import Path
 
@@ -106,11 +105,6 @@ def train(args):
         if getattr(args, "r2_features", False):
             from v3.extra_features import add_r2_features
             xv = add_r2_features(xv, q_test, labels, ds)
-        dec = None
-        if args.decision_json:
-            raw_dec = json.loads(Path(args.decision_json).read_text(
-                encoding="utf8"))
-            dec = raw_dec.get("scan3") or raw_dec.get("decision") or raw_dec
         thr = float(getattr(args, "pseudo_thr", 0.40) or 0.40)
         x_all = pd.concat([xt, xv], ignore_index=True)
         w = np.concatenate([np.ones(len(xt)), np.full(len(xv), alpha)])
@@ -238,7 +232,7 @@ def infer_test(data_dir, work):
         ls.append(_booster_predict(lo, xv))
     p = np.clip(np.mean(ps, axis=0), 0.001, 0.999)
     s = np.clip(np.mean(ss, axis=0), 0, 3)
-    l = np.clip(np.mean(ls, axis=0), 4, 45)
+    long_pred = np.clip(np.mean(ls, axis=0), 4, 45)
     fusion = meta.get("state_fusion") or {}
     p_state = None
     if fusion.get("weight"):
@@ -260,14 +254,14 @@ def infer_test(data_dir, work):
     elif isinstance(dec, dict) and "decision" in dec:
         dec = dec["decision"]
     if dec and dec.get("use_long_head"):
-        values = threshold_actions(p, s, l, dec)
+        values = threshold_actions(p, s, long_pred, dec)
     elif dec:
         values = threshold_decision(p, s, dec["threshold"], dec["long_value"])
     else:
         raise ValueError("No calibration decision stored; refuse to guess")
     if len(values) != 11020:
         raise ValueError(f"Expected 11020 predictions, got {len(values)}")
-    extras = dict(p_short=p, pred_short=s, pred_long=l, p_state=p_state,
+    extras = dict(p_short=p, pred_short=s, pred_long=long_pred, p_state=p_state,
                   groups=q.WELL_GROUP_NAME.to_numpy(),
                   dates=q.PROD_DATE.to_numpy(dtype=str),
                   indicators=q.PROD_INDICATOR.to_numpy())
@@ -292,7 +286,6 @@ def predict(args):
     out.mkdir(parents=True, exist_ok=True)
     _, extras = predict_to_file(args.data_dir, work,
                                 out / "test_optimal_lag_days.csv")
-    import joblib
     joblib.dump(extras, out / "test_predictions.joblib", compress=3)
     with zipfile.ZipFile(out / "result.zip", "w", zipfile.ZIP_DEFLATED) as z:
         z.write(out / "test_optimal_lag_days.csv",
@@ -351,9 +344,11 @@ def main():
     ap.add_argument("--max-bin", type=int, default=256,
                     help="XGBoost max_bin (128/256 keeps 8GB GPUs comfortable)")
     ap.add_argument("--selftrain-alpha", type=float, default=0.0,
-                    help="Weight of raw-feature test rows with round-1 pseudo-labels during a second training round")
+                    help="Weight of raw-feature test rows with round-1 "
+                         "pseudo-labels during a second training round")
     ap.add_argument("--selftrain-rounds", type=int, default=1,
-                    help="Number of pseudo-label refit rounds (each round re-labels from the current ensemble)")
+                    help="Number of pseudo-label refit rounds (each round "
+                         "re-labels from the current ensemble)")
     ap.add_argument("--pseudo-thr", type=float, default=0.40,
                     help="Probability cut for pseudo short-segment labels "
                          "(frozen 0.40 rule; independent of the decision "

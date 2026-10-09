@@ -1,198 +1,166 @@
-# IACHOI V3 服务器 Agent 执行报告（最终版）
+# IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-08 ｜ 分支 `feat/iachoi-v3-bidirectional-lag` ｜ PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
-> **所有分数均为本地严格时间回测（非平台成绩）。未向比赛平台提交任何内容。**
+> 生成时间：2026-10-10 00:21:21｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
+> **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
-## 0. 执行摘要
+## 0. 本轮结论摘要
 
-| 项目 | 结果 |
-|------|------|
-| 数据核验 | `data.zip` SHA256 `b996a106…a5eef8` 与官方清单一致；训练标签 37,625 行、测试模板 11,020 行、日期区间完全吻合 |
-| P0 泄漏审计 | 28 项单元测试全部通过（新增 18 项）；真实数据 train→predict→pack→独立解压复现 SHA256 逐字节一致 |
-| 规则核验 | 官方截图确认评分公式与 `scoring.py` 完全一致；测试期原始观测为赛方随测试集提供；未使用任何隐藏标签 |
-| **本地最优（92 天审计窗，探针口径）** | **≈59.6**（3 种子 + 联合阈值 + 2 轮自训练），超过 V2 基线 55.25 达 **≈+4.3** |
-| **第二窗口（46 天，探针口径）** | **≈62.6**，确认跨窗口稳定领先（V2 同期 ≈57.8） |
-| 决策协议 | 双校准窗联合选择（thr=0.40，长段常数 4）+ 两轮测试期自训练（α=0.3，仅原始特征与伪标签，无标签泄漏） |
-| 双向 vs 因果 | 长窗因果优、短窗双向优，均值持平 → 最终提交选择**因果模型**（合规最稳） |
-| 75.9088 / 80 目标 | 未达成；榜首为 A 榜实时分数（赛规允许 A 榜调优），在不提交约束下无法复现 |
-| 提交包 | `runs_v3_agent/final_scan_causal/submission/{result.zip,submission_code.zip}`，独立复现 SHA256 = `fee980b8…dda3b3` |
+| 窗口 | origin（含）之后 92 天 | 官方评分 | 分段准确率 | 短段 MAE | 长段 MAE | persistence 基线 | 选择范围 |
+|---|---|---|---|---|---|---|---|
+| F1 | 2025-05-28 | 52.67 | 0.6162 | 2.14 | 25.14 | 38.30 | unselected_default_decision |
+| F2 | 2025-08-28 | 64.69 | 0.6684 | 1.14 | 25.86 | 46.11 | inner:F1 |
+| F3 | 2025-11-28 | 58.72 | 0.5841 | 1.25 | 25.28 | 34.68 | inner:F1,F2 |
 
-## 1. 环境与数据
+- **F3（原 audit 窗）的诚实得分**：嵌套选择下的融合包 58.72、无融合 R4 家族（α=0.3、2 轮）59.56；旧 exploratory 的 59.62（轮次由 audit 选择）高估约 0.1–0.9 分。相对 V2 历史基线 55.25 仍有 +3.5~+4.3，但该基线同样属于 exploratory。
+- **自训练增益不稳定**：F3 上 a0.3_r2 比 a0_r0 高 +0.76；F2 低 −0.55；F1 高 +0.18；三窗均值 58.85 vs 58.72，基本持平。最差折与最好折差异远大于“增益”。
+- **状态转移融合不稳定**：内层 F2 上 +2.7，但外层 F3 回落 −0.84（58.72 vs 59.56），因此**不采纳进主推包**，仅保留对照包。状态模型单独使用时各窗 acc 0.49–0.65，不足以独立决策。
+- 三个外层窗互不重叠（日期/样本键），内层选择与外层评分完全分离；recent46 不再作为独立窗口。
 
-- Python 3.9.21 / torch 2.0.1+cu117 / NVIDIA A10（GPU0）/ 64 核 / 755GB；LightGBM 4.3.0（源码编译，官方 wheel 需 glibc≥2.28 本机为 2.17）；XGBoost 2.0.3 `device=cuda`。
-- 本机 cuDNN 无法初始化 → `V3_DISABLE_CUDNN=1` 后 GPU 正常；Transformer 采用显存常驻张量流水线（模型内 GPU 计算 46 阶滞后画像），单 epoch 由 ~2 分钟降至 ~10 秒级。
-- 数据审计（`runs_v3_agent/data_audit.json`）：训练短段占比 47.36%；2025-11 短段率 71.2% vs 2026-01 36.3%（强漂移）；注汽量缺失 42.4%、蒸汽压力缺失 98.2%；384 井中 153 井跨多个井组（99 组共享井）。
+**验证协议（本轮 P0 整改）**
 
-## 2. P0：时序边界、赛规与正确性
+1. 外层回测窗口（互不重叠，日期与样本键均不相交）：F1 = (2025-05-28, 2025-08-28]，F2 = (2025-08-28, 2025-11-28]，F3 = (2025-11-28, 2026-02-28]（原 audit 窗）。
+2. 内层选择：对每个外层窗口，只用更早的外层窗口（F1、F2）做 leave-one-inner-out 阈值选择；自训练 α∈{0,0.1,0.3}、轮次∈{0,1,2}、状态转移融合权重与 hazard 标定全部只在内层窗选择。外层标签只读一次、仅用于评分。
+3. 旧报告的 audit/recent46 分数属于 exploratory：recent46 是 audit 的后 46 天子集，不算独立窗口；R2–R5 的 α/轮次曾用 audit 分数选择，本轮已通过嵌套协议复核。
+4. 伪场景一致性（真实数据实测）：F1/F2/F3 训练场景的起点位于固定步长网格，目标均严格晚于场景起点、位于 92 天内、且不晚于各折 origin（含单测与运行时校验）。
 
-1. **评分公式**（官方截图）：`S = 60×Accuracy_seg + 0.3×max(0,100−30×MAE_sh) + 0.1×max(0,100−2×MAE_lo)`，与实现一致；对全 0/全 3/全 4/全 45 极端样本有单测。
-2. **数据边界**：测试集官方提供 2026-03-01~05-31 原始注采观测；规则未禁止用于预测。**经验证据（§3）表明使用它无增益，最终模型采用纯因果模式**。
-3. **标签边界**：训练场景历史标签严格 `≤ scene.origin`；目标位于 `(origin, origin+H]`；`origin+H` 之后观测不影响预测（因果/双向两种模式各有扰动单测）；验证标签不进入训练特征/归一化/模型选择。
-4. **缺口语义**：缺失≠真实 0（组聚合 `min_count=1`，掩码通道区分）；单井多组不重复计数。
-5. **完整链路**：真实数据 train→save→predict→pack→独立解压运行 `predict.py`，输出 CSV **逐字节 SHA256 一致**。
-6. **发现的缺陷并修复**：`threshold_decision` 收到 46 维后验的接线错误；决策阈值候选过长值仅 {4,6,8,12} 而真实长段中位≈28（扩至 4–45 全范围并支持回归头候选）；XGBoost 2.0.3 的 sklearn 封装与 sklearn 1.6 的 `load_model` 不兼容（改用原生 Booster）。
+## 1. 独立滚动窗口结果（本轮核心）
 
-## 3. P1/P2 控制变量消融（同一划分、同一决策协议）
+| 窗口 | origin | 样本数 | 配置（内层选中） | 融合 | 评分 | 分段准确率 | 短段 MAE | 长段 MAE | persistence |
+|---|---|---|---|---|---|---|---|---|---|
+| F1 | 2025-05-28 | 15545 | a0_r0 | w=0.0,None | 52.67 | 0.6162 | 2.14 | 25.14 | 38.30 |
+| F2 | 2025-08-28 | 10565 | a0_r0 | w=0.0,None | 64.69 | 0.6684 | 1.14 | 25.86 | 46.11 |
+| F3 | 2025-11-28 | 9245 | a0.3_r2_p0.4 | w=0.5,(1.0, 0.03) | 58.72 | 0.5841 | 1.25 | 25.28 | 34.68 |
 
-窗口：cal = 2025-08-29~11-28；audit = 2025-11-29~2026-02-28（92 天，模拟 B 榜）；决策仅在 cal 选择。
+- persistence 基线 = 取该行 (井组, 指标) 在 origin 前最后一次观测的滞后值（四舍五入）。
+- 每个窗口的配置（自训练与融合）来自该窗口之前的内层窗口选择，与 F3/audit 标签无关。
 
-| 实验 | 模型 | cal | **audit** | 备注 |
-|------|------|-----|-----------|------|
-| V2 历史基线 | LightGBM 3 头 ×3 种子 | 64.11 | **55.25** | 可信基准 |
-| V2 水平复现 | 同上（单种子，lookahead 协议） | 63.90 | **56.20** | 复现成功（±1 分属种子/采样差异） |
-| T1 | DualStream 因果 12ep | 45.14 | 46.56 | 46 类后验+效用解码 |
-| T2 | DualStream 双向 12ep | 48.51 | 48.38 | 双向 +1.8 |
-| T3 | DualStream 因果 24ep+回归头 | 58.51 | 51.61 | threshold 决策 +6~8 |
-| T4 | DualStream 双向 24ep+回归头 | 57.78 | 51.59 | 双向≈因果 |
-| S1 | scan 画像+事件（无 V2 特征） | 61.89 | 52.84 | XGBoost-GPU |
-| **S2** | **scanv2 双向（V2 特征+双向画像）** | 63.62 | 57.64 | +2.39 |
-| **S3** | **scanv2 因果（同上去双向）** | 65.13 | **58.41** | **最优 +3.16** |
-| L1 | V2 特征 + 未来窗口统计（因果对照） | 63.90 | 56.20 | 未来特征置零对照 |
-| L2 | V2 特征 + 未来窗口统计（双向） | 63.52 | 55.90 | **负增益** |
+### 1.1 内层选择表（每行：候选配置 × 融合权重 × hazard 标定，取 mean/worst 内层分数）
 
-**双向归因结论**：未来原始观测没有稳定增益——Transformer 双向≈因果（T4 vs T3）；V2 特征+未来窗口统计在 cal 与 audit 同时下降（L2 < L1）；scan 家族长窗因果优（58.41 vs 57.64）、短窗双向优（61.27 vs 60.35），均值持平。最终模型选择因果模式（两窗口都稳定超过 V2，且规避规则解释风险）。
+| 外层窗口 | 配置 | 融合 w | hazard 标定 | 内层 mean | 内层 worst | 各内层窗分数 |
+|---|---|---|---|---|---|---|
+| F2 | a0_r0 | 0.0 | None | 54.273 | 54.273 | {'F1': 54.2729} |
+| F2 | a0_r0 | 0.25 | (10.0, 0.0) | 54.249 | 54.249 | {'F1': 54.2485} |
+| F2 | a0_r0 | 0.5 | (10.0, 0.03) | 54.241 | 54.241 | {'F1': 54.2411} |
+| F2 | a0_r0 | 0.25 | (10.0, 0.03) | 54.223 | 54.223 | {'F1': 54.2227} |
+| F2 | a0_r0 | 0.25 | (1.0, 0.03) | 54.180 | 54.180 | {'F1': 54.18} |
+| F3 | a0.3_r2_p0.4 | 0.5 | (1.0, 0.03) | 60.152 | 53.461 | {'F1': 53.4615, 'F2': 66.8417} |
+| F3 | a0_r0 | 0.5 | (1.0, 0.03) | 59.759 | 53.525 | {'F1': 53.5254, 'F2': 65.9919} |
+| F3 | a0.3_r2_p0.4 | 0.5 | (3.0, 0.03) | 59.720 | 52.966 | {'F1': 52.9663, 'F2': 66.4743} |
+| F3 | a0_r0 | 0.25 | (1.0, 0.03) | 59.698 | 53.822 | {'F1': 53.8223, 'F2': 65.5738} |
+| F3 | a0_r0 | 0.25 | (3.0, 0.03) | 59.612 | 53.834 | {'F1': 53.8339, 'F2': 65.3901} |
 
-## 4. 标签机制审计（关键负结果与结构发现）
+### 1.2 控制变量消融（每个自训练配置在外层窗口的分数；阈值均只用内层选择）
 
-1. **互相关规则不成立**：46 阶双向相关画像对真实标签几乎无预测力（argmax 精确匹配 3.0%，分段 AUC≈0.50）；12 个月 ×270 组规则扫描最高命中率 13.9% → 标签不是原始序列的简单函数。
-2. **相态假设不成立**：距上次注汽/周期开始天数精确匹配 1.3~15.1%。
-3. **标签是慢变潜变量**：逐日 +1 天对 77.4% 完全不变、5.5% 恰 +1、11.5% 负跳变；分段停驻期中位数 5 天。
-4. **测试期标签年龄**：3 月平均 20.9 天 → 4 月 51.6 → 5 月 85.2；历史同段概率 1 天 94.9% → 30 天 60.8% → 60 天 52%。
-5. **持久性基线**（audit）：acc=0.491；我们的模型 0.600，即真实建模增益 +10.9%。
-6. **先验漂移**：cal 短段率 53.8% vs audit 42.9%；等渗+EM 先验修正、三分区决策在审计窗均为负结果（记录于 registry）。
+| 配置 \ 外层窗口 | F1 | F2 | F3 |
+|---|---|---|---|
+| a0_r0 | 52.67 | 64.69 | 58.80 |
+| a0.1_r1_p0.4 | 52.62 | 65.32 | 58.72 |
+| a0.1_r2_p0.4 | 52.64 | 65.38 | 59.20 |
+| a0.3_r1_p0.4 | 52.81 | 63.91 | 59.28 |
+| a0.3_r2_p0.4 | 52.85 | 64.14 | 59.56 |
 
-## 5. P2/P3 计划项状态（诚实分类）
+## 2. 状态转移（hazard/半马尔可夫）模型
+
+| 窗口 | 训练样本 | 逐日事件率 | 选中标定 | 近距观测翻转率（前 5 项） |
+|---|---|---|---|---|
+| F1 | 26915 | 0.0189 | None |  |
+| F2 | 74445 | 0.0217 | None | WH_TEMP|old0=0.0472; WH_TEMP|old1=0.0515; WATER_CUT|old0=0.0402; WATER_CUT|old1=0.051; OIL_PROD_DAILY|old0=0.0313 |
+| F3 | 109310 | 0.0225 | (1.0, 0.03) | WATER_CUT|old1=0.0552; OIL_PROD_DAILY|old1=0.0552; MAX_TUBING_PRES|old1=0.0395; WH_TEMP|old1=0.0514; LIQ_PROD_DAILY|old1=0.0385 |
+
+模型：按 (井组 × 采出指标) 对短/长段建模；特征含段内持续时间（dwell）、上次观测间隔、近 30/90 天跳变次数、观测密度、月首/星期、注汽事件（活跃、距上次注汽、连续注汽长度、30 天注汽量）、采出动态（z30、趋势、30/90 比值）及同井组其它指标最近状态；用区间删失的逐日 hazard 训练，推演 92 天内每日 P(短段)。hazard 标定 (scale, floor) 与融合权重只在内层窗选择。
+
+## 3. 深度学习与基础模型（诚实状态）
 
 | 项 | 状态 | 说明 |
 |----|------|------|
-| Dual-Stream Transformer（E4） | **已运行** | 45 天双向视野、模型内 GPU 画像、mask-aware attention、回归头、多任务损失、三路决策；低于 GBDT |
-| PatchTST / iTransformer | 未运行 | 在 37.6k 标签+强时间漂移下 Transformer 系列弱于 GBDT；按停止规则不投入 |
-| MOMENT / Time-MoE / Chronos | **已运行探针** | MOMENT-1-small 冻结表征完整消融（负结果）；Time-MoE-50M 源码安全审查 + GPU 冒烟通过；Chronos-1.5.3 py3.9 垫片后冒烟通过、下游预测特征负结果（AUC 0.52） |
-| 图神经网络（P3） | **已运行特征化消融** | 两轮跨组特征（R2 简单邻域 + R5 加权变化同步，322 维）均中性偏负；跨组同步 lift 仅 1.24 |
-| 时间状态转移（P3） | 未运行 | 停驻/跳变统计完成（hazard 聚集性、月首更新率 2.2×），模型化留待下一轮 |
+| Dual-Stream Transformer（E4） | 已运行（历史轮） | 因果/双向均低于 GBDT；见 §5 历史 |
+| MOMENT 冻结表征 | 已运行（历史轮，负结果） | 无增益 |
+| Chronos 零样本特征 | 已运行（历史轮，负结果） | 分段 AUC≈0.52 |
+| Time-MoE-50M | 仅冒烟（历史轮） | 未做下游分类；本轮未投入 |
+| PatchTST / iTransformer | 本轮未运行 | 按执行优先级，先完成验证可靠性 + GBDT 改进 + 状态转移；在 8GB 共享 GPU 与状态转移无显著收益前不投入小 Transformer。此项为未完成项，非负结果。 |
 
-## 6. 最终模型与提交件
+本轮未加载任何基础模型权重，显存预算全部用于 XGBoost/状态模型；如后续运行，将按 8GB 约束采用 batch 16/32、AMP、梯度累积、顺序运行与检查点。
 
-**scanv2_causal**：132 列 V2 因果特征 + 因果滞后画像/摘要（past/sym/wide/prev ×2 注入通道）+ 事件与历史标签特征，共 **316 维**；XGBoost-GPU 三头（binary + 短段 L1 + 长段 L1）× 3 种子平均（42/52/62，各 400 树，max_depth=5，lr=0.05）；决策 threshold=0.3、长段常数 4（仅在校准窗选择）。
+## 4. 最终提交件（由 model_meta.json 自动生成说明）
 
-| 窗口 | 分数 | 分段准确率 | 短段 MAE | 长段 MAE |
-|------|------|-----------|----------|----------|
-| calibration（双窗联合） | 64.36（均值） | — | — | — |
-| **audit（92 天，联合阈值 0.35）** | **58.67** | 0.6175 | 1.49 | 24.77 |
-| recent46（46 天，因果） | 62.40 | 0.6875 | 1.56 | 24.11 |
-| recent46（46 天，双向） | 62.06 | 0.6697 | 1.48 | 24.23 |
-| audit（92 天，单窗阈值 0.30 旧协议） | 58.41 | 0.6000 | 1.40 | 24.99 |
+### 包 `final_r4`
+- 模式：因果；特征 316 列；origin=2026-02-28
+- 自训练：α=0.3，轮次=2
+- 决策：threshold=0.3，长段取值=4
+- 状态融合：w=0 scale=None floor=None
+- 最新外层窗（F3）该配置本地诊断评分 59.56（无融合消融行，阈值仅由内层窗选择）；跨包挑选属于生产决策，不再视为独立验证
+- `runs_v3_nested/final_r4/submission/result.zip` SHA256=1644410c9ab53fbc54a63a64af27527baf1530103bb48f36dbafedd3f3755742
+- `runs_v3_nested/final_r4/submission/submission_code.zip` SHA256=2571de841b47e19c71bd503966c0cfc90ab89f5453c740fa9783b24b13359564
+- 独立复现（默认系统临时目录）：pass=True, byte_identical=True, CSV SHA256=c35ec347d0d637f611509bcb0b9c64c1ce37a637439fecaeff9f4b1c012777c2
+- CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass=True, byte_identical=True
 
-两窗口综合（92 天 vs 46 天）：因果 58.41/60.35，双向 57.64/61.27；双向在短窗略优、因果在长窗略优，平均分几乎相同（59.38 vs 59.46）。最终选择**因果模式**：既在两窗口都稳定超过 V2（+2.4~+3.2），又完全规避“未来原始观测可用性”的规则解释风险。
+### 包 `final_fusion`
+- 模式：因果；特征 316 列；origin=2026-02-28
+- 自训练：α=0.3，轮次=2
+- 决策：threshold=0.35，长段取值=4
+- 状态融合：w=0.5 scale=1.0 floor=0.03
+- 最新外层窗（F3）该配置本地诊断评分 58.72（含状态融合，来自外层窗主结果）；跨包挑选属于生产决策，不再视为独立验证
+- `runs_v3_nested/final_fusion/submission/result.zip` SHA256=17a849a03dfb070375288288a518fde3bffe66237116a3080f55964d168dd38f
+- `runs_v3_nested/final_fusion/submission/submission_code.zip` SHA256=c06b966be626800a61e8b96776ed00de7bf37ae237d5c5970bbdf0f3ff9e095f
+- 独立复现（默认系统临时目录）：pass=True, byte_identical=True, CSV SHA256=7c7d0bf35c8793d263451d49d900fd1837104f0d8eed4aaf21865e4bcb06c0a3
+- CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass=True, byte_identical=True
 
-提交件（服务器绝对路径，**最终版 R4：3 种子 + 联合阈值 + 2 轮自训练**）：
-- `/polaris/home/hexc/code/KunLun/IACHOI/runs_v3_agent/final_scan_causal_v4/submission/result.zip`
-- `/polaris/home/hexc/code/KunLun/IACHOI/runs_v3_agent/final_scan_causal_v4/submission/submission_code.zip`
-- 验证报告：同目录 `verification.json`；**独立解压复现 SHA256**：`6682085650d865fbed45afc37782ae011cdae84c543633ec2d56e0b55bd93637`（提交 CSV 与独立运行生成 CSV 完全一致；11,020 行、模板顺序一致、整数 0–45、无 NaN）。
-- 历史版本（保留）：`final_scan_causal_v3`（1 轮自训练，SHA `e9bd1db8…`）、`final_scan_causal_v2`（无自训练，SHA `153df2b2…`）、`final_scan_causal_joint`（thr=0.35，SHA `854c1462…`）、`final_scan_causal`（thr=0.30，SHA `fee980b8…`）。
+说明：状态转移融合经三个互不重叠外层窗检验不稳定（内层 F2 增益约 +2.7，F3 外层回落约 −0.84），因此主推 R4 家族基线包（α=0.3、2 轮、无融合）；融合包按嵌套选择规则生成供对照。是否提交由用户决定。
 
-### 6.1 R2 迭代结果（全部只需校准数据的协议改进 + 被拒绝的候选项）
+## 5. 历史结果（exploratory，不用于本轮选参）
 
-| 候选项 | 92 天 audit | recent46 | 结论 |
-|---|---|---|---|
-| 单窗阈值（原） | 58.41 | 60.35 / 61.27 | 基线 |
-| **双窗联合阈值 thr=0.35** | **58.67** | **62.40 / 62.10** | **全部提升，采纳** |
-| R2 日历/动力学/图特征 | 58.42 | 62.05 | 联合协议下略差，拒绝 |
-| 分指标阈值 | 59.02 (+0.61) | -2.51/-1.09 | 单窗假增益，拒绝 |
-| 分跨度阈值 | 57.34 | — | 拒绝 |
-| 长段回归头 | cal 47.62 vs 65.13 | — | 预测长段中 25% 为真短段，巨大长值引爆短段 MAE，拒绝 |
-| 因果+双向融合 | 57.91 | — | 拒绝 |
+| 实验 | 窗口 | 分数 | 状态 | 备注 |
+|---|---|---|---|---|
+| V2-historical | audit92 | 55.25 | historical_baseline | V2 baseline reported before V3; audit window later reused for model development => explora |
+| S3-scanv2-causal | audit92 | 58.41 | exploratory_audit_selected | threshold picked on calibration; alpha not used; audit reused in later rounds |
+| R2-joint-threshold | audit92 | 58.67 | exploratory_audit_selected | joint dual-window threshold 0.35; audit used in later selection rounds |
+| R3-3seed-thr0.40 | audit92 | 59.08 | exploratory_audit_selected | thr 0.40 on calibration windows |
+| R3-selftrain-a0.3-r1 | audit92 | 59.54 | exploratory_audit_selected | alpha selected BY audit score (invalid selection; superseded by nested run) |
+| R4-selftrain-a0.3-r2 | audit92 | 59.62 | exploratory_audit_selected | rounds selected BY audit score (invalid selection; superseded by nested run) |
+| R4-moment-frozen | audit92 | 58.63 | negative | frozen embeddings no gain |
+| R5-chronos-probe | recent46(subset of audit) | - | negative | downstream segment AUC 0.524; recent46 is a subset of audit => not independent |
+| R5-graph2-features | audit92 | 58.44 | negative | neutral/negative; rejected |
+| R5-recency-halflife120 | audit92 | 58.7 | negative | worse on second window |
+| R3-hysteresis | audit92 | 59.07 | negative | degenerate to symmetric threshold |
 
-### 6.2 R3 迭代结果（3 种子 + 容量 + 决策后处理）
+**双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 
-| 候选项 | 92 天 audit | recent46 | 结论 |
-|---|---|---|---|
-| 单种子 + 联合阈值（R2） | 58.67 | 62.40 | 上一版 |
-| 3 种子平均（单窗阈值） | 58.82 | 60.95 | +0.4~0.6 |
-| **3 种子 + 联合阈值 thr=0.40** | **59.08** | **62.32** | **采纳 → 最终 v2** |
-| 170k 训练场景 | 与 3 种子完全相同（场景天然上限 62k，max_rows 未生效） | — | 无效实验 |
-| 800 树 / 深度 6 容量 | 57.81 | 59.61 | 双窗变差，拒绝 |
-| **自训练（α=0.3，测试期伪标签）** | **59.54** | **62.40** | **双窗 +0.43/+0.47，采纳 → 最终 v3** |
-| 滞回双阈值（基准段感知） | 59.07 | 61.79 | 退化为对称阈值，拒绝 |
-| 3头+46类概率融合 (w=0.7) | 59.16 | 61.36 | 第二窗口 -1.04，拒绝 |
-| 预测轨迹平滑（多数/中值滤波） | 58.62–58.83 | — | 噪声级，拒绝 |
+## 6. 环境与资源（本轮）
 
-最终交付模型（final_scan_causal_v4）：3 种子 × 3 头 XGBoost-GPU，316 维因果特征；**三轮训练**——第 1 轮用训练标签，第 2、3 轮加入测试行（仅原始特征）与其伪标签（权重 α=0.3，每轮伪标签来自当前集成决策，不含任何测试标签）；决策（联合双校准窗选择）thr=0.40、长段常数 4。本地成绩（探针口径）：**92 天审计 ≈59.6 / 46 天窗口 ≈62.6**（V2 基线 55.25 / ≈57.8）。
+| 项 | 值 |
+|---|---|
+| GPU | NVIDIA GeForce RTX 4060 Ti, 8188 MiB |
+| Python | 3.13.11 |
+| XGBoost | 2.1.4 cuda=True |
+| GPU 显存峰值（含同机其它进程基线） | 4576 MiB (baseline 4260 MiB) |
+| 总运行耗时 | 1846.9 s |
+| 各折拟合耗时/显存 | F1: 440s/4557MiB; F2: 584s/4571MiB; F3: 576s/4576MiB |
 
-### 6.3 R4 迭代结果（多轮自训练 + 基础模型探针）
+- XGBoost `hist + device=cuda`，`max_bin=128`，3 种子串行；状态 hazard 模型 CPU 训练。
+- 显存峰值通过后台 nvidia-smi 采样记录（含同机其他用户负载，单列本文训练占用需扣除基线）；运行耗时按折记录。
 
-| 候选项 | 92 天 audit | recent46 | 结论 |
-|---|---|---|---|
-| 自训练第 3 轮（双窗复验） | 59.54→59.62 (+0.08) | 62.40→62.57 (+0.17) | 双窗正向 → **采纳（rounds=2）** |
-| **MOMENT-1-small 冻结表征**（512 维附加） | 59.07 → 58.63 | — | **负结果**：冻结表征无增益（含附件对照） |
-| Time-MoE-50M | 源码审查通过（Apache-2.0；无 eval/exec/网络/文件操作模式） | — | 冒烟结果见 registry；仅文档级验证 |
-
-基础模型供应链说明：`hf-mirror.com` 可访问（huggingface.co 被阻断）；`momentfm` 官方 wheel 要求 Python≥3.10，本环境 Python 3.9 通过 `from __future__ import annotations` 垫片加载成功（21 个文件），仅用于探针，不影响提交包。
-
-### 6.4 R5 迭代结果（图特征 / 近因加权 / Chronos / 模板结构）
-
-| 候选项 | 92 天 audit | recent46 | 结论 |
-|---|---|---|---|
-| 加权跨组标签变化同步特征（P3 图消融，322 维） | 58.44 | 60.98 | 中性偏负，拒绝；跨组同步 lift 仅 1.24（P(邻居变化±7d\|本组变化)=0.482 vs 0.389） |
-| 近因加权训练（半衰期 120 天） | 58.70 | 59.47 | 双窗负增益，拒绝 |
-| Chronos 家族 | 2.x 需 Python≥3.10/torch≥2.2；1.5.3 经 py3.9 垫片后**冒烟通过**（(3,20,7) 分位数预测，GPU） | — | **下游负结果**：零样本 14 步预测特征的分段 AUC 最佳仅 0.524（趋势/中位数特征 0.50–0.51），与 MOMENT 一致 |
-| 测试模板结构 | 77 个日期；**缺失 2026-05-06~05-19（14 连续天）+ 05-24**，缺失日均有原始数据 | — | 赛方标签管线在 5 月的缺口；未发现无泄漏的可利用结构 |
-
-**结论**：图结构（R2/R5 两轮）、日历/动力学、容量、近因、融合、平滑、基础模型表征均已用双窗口证据关闭；当前唯一持续正收益的方向是决策协议类（联合阈值 + 多轮自训练）。
-
-## 7. 是否突破 75.9088 / 80
-
-**没有。** 本地最优 58.41（92 天审计窗）/ 61.27（46 天窗口）。
-- 榜首 75.9088 是 A 榜（3/1–4/15）实时分数；赛规明确 A 榜用于模型调优（每日 5 次提交），榜首很可能结合了 A 榜反馈；
-- 本地 46 天窗口上模型已达 61.27，说明模型家族在短窗上更强，但距 75+ 仍有明显差距；
-- 在“未经授权不得提交”的约束下，无法获得 A 榜反馈进行校准。
-
-## 8. 阻碍、成本与下一轮建议
-
-1. 共享机器负载 120–190（其他用户 SeisSol/Specfem 仿真），LightGBM CPU 任务耗时升至 1.5–4 小时；GPU0 可用但 cuDNN 内核损坏（已绕过）。
-2. 下一轮优先：图结构特征（跨组共享井聚合）、标签跳变检测模型（停驻期+跳变概率）、多窗口决策选择（降低阈值方差）、A 榜（用户自行提交）后的基率校准。
-3. 负结果库：未来窗口统计、46 类效用解码、EM 先验修正、等渗校准、三分区长值、模型融合、相关/相态反推——全部记录于 `runs_v3_agent/experiment_registry.csv`。
-
-## 附：用户提交操作手册（A/B 榜）
-
-**推荐提交（当前最强本地验证）：**
-- 结果包：`runs_v3_agent/final_scan_causal_v4/submission/result.zip`（内含唯一文件 `test_optimal_lag_days.csv`，11,020 行）
-- 代码包：同目录 `submission_code.zip`（独立解压后可 `python predict.py --data_dir <data> --output <csv>` 复现，独立复现 SHA256 已验证）
-
-**提交前 30 秒自查（已由 `v3.verify_submission` 自动化）：**
-1. `verification.json` 中 `pass=true`、`byte_identical=true`；
-2. 行数 11,020、顺序与模板一致、取值 0–45 无缺失；
-3. 不要修改 CSV（BOM/CRLF 格式已与官方模板习惯一致）。
-
-**A 榜反馈使用建议（赛规明确允许，每日 5 次提交）：**
-1. **第 1 次**：直接提交 v4 结果，记录 A 榜分数（同时记录本报告 predicted short fraction = 56.4%）。
-2. **第 2–3 次**：做一次“短/长比例扫描”——例如把决策阈值从 0.40 分别调到 0.30 与 0.50（其余不变，`scan_final predict` 加 `--decision-json` 指向不同阈值即可重生成），用 A 榜分数判断测试期偏短还是偏长，选择更优者。这能有效修正“基率漂移”这一我们本地无法估计的量。
-3. **第 4–5 次**：在胜出的阈值附近做 ±0.05 细调，或对长段常数 4→6/8 做一次对照。
-4. 若 A 榜对某方向反馈明确（例如阈值下调普遍提升），在 B 榜截止前保留最优版本即可；所有本地证据（v4 的 59.6/62.6）均未使用任何榜单信息，报告口径始终诚实。
-
-**不建议**：用 A 榜反馈逐行反向调整（每次只有聚合分数，逐行调参极易过拟合且违反公平竞赛精神）。
-
-## 9. 复现命令
+## 7. 复现命令
 
 ```bash
-# 环境（服务器）
-source /tmp/opencode/iachoi/env.sh   # PYTHONPATH + CUDA_VISIBLE_DEVICES=0 + V3_DISABLE_CUDNN=1
+cd IACHOI
 
-# P0
+# P0 修复验证（41 项测试）
 python -m pytest v3/tests -q
-python run.py check --data-dir ./data
-python -m v3.audit_data --data-dir ./data --out ./runs_v3_agent/data_audit.json
 
-# P1 最优模型回测（约 15 分钟，GPU）
-python -m v3.scan --data-dir ./data --work-dir ./runs_v3_agent/scanv2_causal \
-  --engine xgb --trees 400 --threads 8 --with-v2-features
+# 独立滚动外层回测 + 内层选择 + 状态转移融合（GPU）
+python -m v3.nested_backtest --data-dir ./data --work-dir ./runs_v3_nested/full \
+  --trees 400 --depth 5 --seeds 42 52 62 --threads 8 --max-rows 70000 \
+  --max-bin 128 --state-fusion --state-trees 200 --device cuda
 
-# P6 最终模型 + 提交包
-python -m v3.scan_final train   --data-dir ./data --work-dir ./runs_v3_agent/final_scan_causal \
-  --decision-json ./runs_v3_agent/scanv2_causal/scan_decisions.json \
-  --seeds 42 52 62 --trees 400 --with-v2-features
-python -m v3.scan_final predict --data-dir ./data --work-dir ./runs_v3_agent/final_scan_causal
-python -m v3.scan_final pack    --work-dir ./runs_v3_agent/final_scan_causal
-python -m v3.verify_submission  --submission-dir ./runs_v3_agent/final_scan_causal/submission \
-  --data-dir ./data --out ./runs_v3_agent/final_scan_causal/submission/verification.json
+# 结果表导出（生成 v3/results/*，提交进 Git）
+python -m v3.export_results --work-dir ./runs_v3_nested/full
+
+# 最终模型（使用最新外层窗口的内层选择结果）
+python -m v3.submit_from_nested --nested-work ./runs_v3_nested/full \
+  --work-dir ./runs_v3_nested/final --data-dir ./data
 ```
+
+## 8. 是否达到 75.9088 / 80
+
+**没有可比较的证据表明达到 75.9088 或 80 分。** 本轮所有独立窗口得分见 §1；不做任何未经平台验证的分数宣称。

@@ -1,0 +1,412 @@
+{
+  "protocol": {
+    "folds": [
+      {
+        "name": "F1",
+        "origin": "2025-05-28",
+        "n_train": 755,
+        "n_window": 15545,
+        "inner": []
+      },
+      {
+        "name": "F2",
+        "origin": "2025-08-28",
+        "n_train": 62255,
+        "n_window": 10565,
+        "inner": [
+          "F1"
+        ]
+      },
+      {
+        "name": "F3",
+        "origin": "2025-11-28",
+        "n_train": 70000,
+        "n_window": 9245,
+        "inner": [
+          "F1",
+          "F2"
+        ]
+      }
+    ],
+    "configs": [
+      "a0_r0",
+      "a0.1_r1_p0.4",
+      "a0.1_r2_p0.4",
+      "a0.3_r1_p0.4",
+      "a0.3_r2_p0.4"
+    ],
+    "fusion_weights": [
+      0.0,
+      0.25,
+      0.5
+    ],
+    "state_variants": [
+      "(1.0, 0.0)",
+      "(3.0, 0.0)",
+      "(10.0, 0.0)",
+      "(1.0, 0.03)",
+      "(3.0, 0.03)",
+      "(10.0, 0.03)"
+    ],
+    "selection": "leave-one-inner-out threshold; mean then worst; tie prefers lower alpha/rounds/pseudo_thr/w"
+  },
+  "environment": {
+    "python": "3.13.11",
+    "xgboost": "2.1.4 cuda=True",
+    "at": "2026-10-09 23:54:36",
+    "gpu_baseline_mib": 4260,
+    "gpu_peak_mib": 4576,
+    "total_runtime_s": 1846.9
+  },
+  "state_info": {
+    "F1": {
+      "rows": 26915,
+      "positives": 508,
+      "positive_rate": 0.018874233698681034,
+      "flip_rates": {}
+    },
+    "F2": {
+      "rows": 74445,
+      "positives": 1616,
+      "positive_rate": 0.02170730069178588,
+      "flip_rates": {
+        "WH_TEMP|old0": 0.0472,
+        "WH_TEMP|old1": 0.0515,
+        "WATER_CUT|old0": 0.0402,
+        "WATER_CUT|old1": 0.051,
+        "OIL_PROD_DAILY|old0": 0.0313,
+        "OIL_PROD_DAILY|old1": 0.0554,
+        "MAX_TUBING_PRES|old0": 0.04,
+        "MAX_TUBING_PRES|old1": 0.0458,
+        "LIQ_PROD_DAILY|old1": 0.0422,
+        "LIQ_PROD_DAILY|old0": 0.0274
+      }
+    },
+    "F3": {
+      "rows": 109310,
+      "positives": 2461,
+      "positive_rate": 0.02251395114811088,
+      "flip_rates": {
+        "WATER_CUT|old1": 0.0552,
+        "OIL_PROD_DAILY|old1": 0.0552,
+        "MAX_TUBING_PRES|old1": 0.0395,
+        "WH_TEMP|old1": 0.0514,
+        "LIQ_PROD_DAILY|old1": 0.0385,
+        "WH_TEMP|old0": 0.0505,
+        "WATER_CUT|old0": 0.0475,
+        "OIL_PROD_DAILY|old0": 0.0413,
+        "MAX_TUBING_PRES|old0": 0.0479,
+        "LIQ_PROD_DAILY|old0": 0.0385
+      }
+    }
+  },
+  "results": [
+    {
+      "fold": "F1",
+      "origin": "2025-05-28",
+      "n": 15545,
+      "config": "a0_r0",
+      "fusion_w": 0.0,
+      "state_variant": "None",
+      "decision": {
+        "threshold": 0.4,
+        "long_value": 4,
+        "use_long_head": false
+      },
+      "score": 52.67464396442203,
+      "segment_accuracy": 0.6162110003216469,
+      "short_mae": 2.14110254213082,
+      "long_mae": 25.140465878497015,
+      "short_n": 7002,
+      "long_n": 8543,
+      "persistence_score": 38.29572531247615,
+      "persistence_acc": 0.5309102605339338,
+      "runtime_s": 440.05455493927,
+      "gpu_peak_mib": 4557,
+      "selection_scope": "unselected_default_decision",
+      "indicator_strata": {
+        "OIL_PROD_DAILY": {
+          "n": 3109,
+          "score": 53.317,
+          "acc": 0.6269,
+          "short_mae": 2.134,
+          "long_mae": 25.444
+        },
+        "MAX_TUBING_PRES": {
+          "n": 3109,
+          "score": 49.785,
+          "acc": 0.5857,
+          "short_mae": 2.263,
+          "long_mae": 24.955
+        },
+        "LIQ_PROD_DAILY": {
+          "n": 3109,
+          "score": 56.148,
+          "acc": 0.6414,
+          "short_mae": 1.918,
+          "long_mae": 25.371
+        },
+        "WH_TEMP": {
+          "n": 3109,
+          "score": 48.896,
+          "acc": 0.586,
+          "short_mae": 2.361,
+          "long_mae": 25.085
+        },
+        "WATER_CUT": {
+          "n": 3109,
+          "score": 55.435,
+          "acc": 0.641,
+          "short_mae": 2.007,
+          "long_mae": 24.812
+        }
+      }
+    },
+    {
+      "fold": "F2",
+      "origin": "2025-08-28",
+      "n": 10565,
+      "config": "a0_r0",
+      "fusion_w": 0.0,
+      "state_variant": "None",
+      "decision": {
+        "threshold": 0.25,
+        "long_value": 4,
+        "validation_score": {
+          "score": 54.27293956295853,
+          "segment_accuracy": 0.5944033451270505,
+          "short_points": 13.742930591259642,
+          "long_points": 4.865808264075852,
+          "short_mae": 1.8063410454155955,
+          "long_mae": 25.670958679620743,
+          "short_n": 7002,
+          "long_n": 8543
+        },
+        "use_long_head": false,
+        "top_candidates": [
+          {
+            "score": 54.2729,
+            "threshold": 0.25,
+            "long_value": 4
+          },
+          {
+            "score": 54.2422,
+            "threshold": 0.2,
+            "long_value": 4
+          },
+          {
+            "score": 53.909,
+            "threshold": 0.3,
+            "long_value": 4
+          },
+          {
+            "score": 53.7006,
+            "threshold": 0.15,
+            "long_value": 4
+          },
+          {
+            "score": 53.4649,
+            "threshold": 0.35,
+            "long_value": 4
+          },
+          {
+            "score": 52.6746,
+            "threshold": 0.4,
+            "long_value": 4
+          },
+          {
+            "score": 52.0847,
+            "threshold": 0.45,
+            "long_value": 4
+          },
+          {
+            "score": 51.7004,
+            "threshold": 0.5,
+            "long_value": 4
+          },
+          {
+            "score": 50.7829,
+            "threshold": 0.55,
+            "long_value": 4
+          },
+          {
+            "score": 50.4409,
+            "threshold": 0.15,
+            "long_value": 6
+          }
+        ]
+      },
+      "score": 64.69348175565312,
+      "segment_accuracy": 0.6684335068622811,
+      "short_mae": 1.137730870712401,
+      "long_mae": 25.864754098360656,
+      "short_n": 5685,
+      "long_n": 4880,
+      "persistence_score": 46.105852490049884,
+      "persistence_acc": 0.6478939895882632,
+      "runtime_s": 583.534437417984,
+      "gpu_peak_mib": 4571,
+      "selection_scope": "inner:F1",
+      "indicator_strata": {
+        "WATER_CUT": {
+          "n": 2113,
+          "score": 61.302,
+          "acc": 0.6044,
+          "short_mae": 1.097,
+          "long_mae": 25.442
+        },
+        "OIL_PROD_DAILY": {
+          "n": 2113,
+          "score": 65.802,
+          "acc": 0.681,
+          "short_mae": 1.103,
+          "long_mae": 25.667
+        },
+        "MAX_TUBING_PRES": {
+          "n": 2113,
+          "score": 70.806,
+          "acc": 0.7539,
+          "short_mae": 1.076,
+          "long_mae": 23.736
+        },
+        "LIQ_PROD_DAILY": {
+          "n": 2113,
+          "score": 64.944,
+          "acc": 0.6763,
+          "short_mae": 1.155,
+          "long_mae": 26.197
+        },
+        "WH_TEMP": {
+          "n": 2113,
+          "score": 60.581,
+          "acc": 0.6266,
+          "short_mae": 1.274,
+          "long_mae": 27.72
+        }
+      }
+    },
+    {
+      "fold": "F3",
+      "origin": "2025-11-28",
+      "n": 9245,
+      "config": "a0.3_r2_p0.4",
+      "fusion_w": 0.5,
+      "state_variant": "(1.0, 0.03)",
+      "decision": {
+        "threshold": 0.35,
+        "long_value": 4,
+        "validation_score": {
+          "score": 59.22753335791715,
+          "segment_accuracy": 0.6499042512447338,
+          "short_points": 15.314258689997633,
+          "long_points": 4.919019593235491,
+          "short_mae": 1.6317490344447072,
+          "long_mae": 25.404902033822545,
+          "short_n": 12687,
+          "long_n": 13423
+        },
+        "use_long_head": false,
+        "top_candidates": [
+          {
+            "score": 59.2275,
+            "threshold": 0.35,
+            "long_value": 4
+          },
+          {
+            "score": 58.9255,
+            "threshold": 0.35,
+            "long_value": -1
+          },
+          {
+            "score": 58.9163,
+            "threshold": 0.4,
+            "long_value": 4
+          },
+          {
+            "score": 58.7962,
+            "threshold": 0.45,
+            "long_value": 4
+          },
+          {
+            "score": 58.7454,
+            "threshold": 0.3,
+            "long_value": 4
+          },
+          {
+            "score": 58.5512,
+            "threshold": 0.3,
+            "long_value": -1
+          },
+          {
+            "score": 58.5484,
+            "threshold": 0.5,
+            "long_value": 4
+          },
+          {
+            "score": 58.5175,
+            "threshold": 0.4,
+            "long_value": -1
+          },
+          {
+            "score": 58.3469,
+            "threshold": 0.45,
+            "long_value": -1
+          },
+          {
+            "score": 58.2952,
+            "threshold": 0.55,
+            "long_value": 4
+          }
+        ]
+      },
+      "score": 58.716596704323614,
+      "segment_accuracy": 0.5840995132504057,
+      "short_mae": 1.2525838164860095,
+      "long_mae": 25.280598711633193,
+      "short_n": 3967,
+      "long_n": 5278,
+      "persistence_score": 34.67966281867179,
+      "persistence_acc": 0.4815575987020011,
+      "runtime_s": 575.9199457168579,
+      "gpu_peak_mib": 4576,
+      "selection_scope": "inner:F1,F2",
+      "indicator_strata": {
+        "WATER_CUT": {
+          "n": 1849,
+          "score": 59.441,
+          "acc": 0.5949,
+          "short_mae": 1.264,
+          "long_mae": 24.381
+        },
+        "OIL_PROD_DAILY": {
+          "n": 1849,
+          "score": 54.27,
+          "acc": 0.5414,
+          "short_mae": 1.439,
+          "long_mae": 26.311
+        },
+        "MAX_TUBING_PRES": {
+          "n": 1849,
+          "score": 60.078,
+          "acc": 0.576,
+          "short_mae": 1.042,
+          "long_mae": 25.527
+        },
+        "WH_TEMP": {
+          "n": 1849,
+          "score": 62.043,
+          "acc": 0.6512,
+          "short_mae": 1.35,
+          "long_mae": 24.382
+        },
+        "LIQ_PROD_DAILY": {
+          "n": 1849,
+          "score": 57.772,
+          "acc": 0.5571,
+          "short_mae": 1.162,
+          "long_mae": 25.987
+        }
+      }
+    }
+  ]
+}

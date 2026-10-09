@@ -183,8 +183,9 @@ def predict_xgb_heads(bundle, x):
     x = np.asarray(x, dtype=np.float32)
     p = bundle["clf"].predict_proba(x)[:, 1]
     s = bundle["short"].predict(x)
-    l = bundle["long"].predict(x)
-    return np.clip(p, 0.001, 0.999), np.clip(s, 0, 3), np.clip(l, 4, 45)
+    long_pred = bundle["long"].predict(x)
+    return (np.clip(p, 0.001, 0.999), np.clip(s, 0, 3),
+            np.clip(long_pred, 4, 45))
 
 
 def fit_xgb_multiclass(x, y, *, trees, threads, seed, device="cuda"):
@@ -288,7 +289,7 @@ def ablate(args):
             heads = [predict_heads(b, xv) for b in bundles]
         p = np.mean([h[0] for h in heads], axis=0)
         s = np.mean([h[1] for h in heads], axis=0)
-        l = np.mean([h[2] for h in heads], axis=0)
+        long_pred = np.mean([h[2] for h in heads], axis=0)
         if name == "calibration":
             decisions["scan3"] = select_threshold_decision(y_val, p, s)
         dec = decisions["scan3"]
@@ -323,7 +324,8 @@ def ablate(args):
                   f"mae=({r['short_mae']:.2f},{r['long_mae']:.2f})", flush=True)
         np.savez_compressed(
             wd / f"scan_preds_{name}.npz",
-            y=y_val, p_short=p, pred_short=s, pred_long=l, posterior=post,
+            y=y_val, p_short=p, pred_short=s, pred_long=long_pred,
+            posterior=post,
             threshold=dec["threshold"], long_value=dec["long_value"],
             bias=bias, prior=prior,
             group=hold.WELL_GROUP_NAME.to_numpy(),

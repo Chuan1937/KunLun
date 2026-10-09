@@ -169,54 +169,81 @@ def render_history():
     return md_table(["实验", "窗口", "分数", "状态", "备注"], out)
 
 
-def render_submission(final_dir, nested):
-    final = Path(final_dir)
-    meta_path = final / "model_meta.json"
-    if not meta_path.exists():
-        return "_最终提交尚未构建_"
-    meta = json.loads(meta_path.read_text(encoding="utf8"))
-    sub = final / "submission"
-    civ = json.loads((sub / "verification.json").read_text(encoding="utf8")) \
-        if (sub / "verification.json").exists() else {}
-    ccpu = json.loads((sub / "verification_cpu.json").read_text(encoding="utf8")) \
-        if (sub / "verification_cpu.json").exists() else {}
-    last = nested["results"][-1] if nested.get("results") else {}
+def _config_key_from_meta(meta):
+    alpha = float(meta.get("self_train_alpha") or 0.0)
+    rounds = int(meta.get("self_train_rounds") or 0)
+    if alpha <= 0 or rounds <= 0:
+        return "a0_r0"
+    return f"a{alpha}_r{rounds}_p0.4"
+
+
+def _ablation_score(config, fold):
+    path = RESULTS / "ablation_table.csv"
+    if not path.exists():
+        return None
+    for row in csv.DictReader(path.open(encoding="utf8")):
+        if row["fold"] == fold and row["config"] == config:
+            return float(row["score"])
+    return None
+
+
+def render_submission(final_dirs, nested):
+    dirs = [Path(d) for d in str(final_dirs).split(",")]
     lines = []
-    mode = "双向" if meta.get("bidirectional") else "因果"
-    n_features = len(meta.get("features", []))
-    lines.append(f"- 模式：{mode}；特征 {n_features} 列；"
-                 f"origin={meta.get('origin')}")
-    lines.append(f"- 自训练：α={meta.get('self_train_alpha')}，"
-                 f"轮次={meta.get('self_train_rounds')}")
-    dec = meta.get("decision") or {}
-    dec = dec.get("scan3", dec) if isinstance(dec, dict) else dec
-    dec = dec.get("decision", dec) if isinstance(dec, dict) else dec
-    if isinstance(dec, dict):
-        lines.append(f"- 决策：threshold={dec.get('threshold')}，"
-                     f"长段取值={dec.get('long_value')}")
-    fusion = meta.get("state_fusion") or {}
-    lines.append(f"- 状态融合：w={fusion.get('weight', 0)} "
-                 f"scale={fusion.get('scale')} floor={fusion.get('floor')}")
-    lines.append("")
-    lines.append(f"- 最近外层窗口（{last.get('fold')}，其配置由更早内层窗选择）"
-                 f"本地评分 {last.get('score', float('nan')):.2f}，"
-                 f"分段准确率 {last.get('segment_accuracy', float('nan')):.4f}，"
-                 f"短/长段 MAE {last.get('short_mae', float('nan')):.2f}/"
-                 f"{last.get('long_mae', float('nan')):.2f}")
-    lines.append("")
-    for name, path in (("result.zip", sub / "result.zip"),
-                       ("submission_code.zip", sub / "submission_code.zip")):
-        if path.exists():
-            lines.append(f"- `{path}` SHA256={sha256(path)}")
-    if civ:
-        lines.append(f"- 独立解压复现（默认系统临时目录）：pass="
-                     f"{civ.get('pass')}, byte_identical="
-                     f"{civ.get('byte_identical')}, "
-                     f"CSV SHA256={civ.get('sha256_reproduced_csv')}")
-    if ccpu:
-        lines.append(f"- CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass="
-                     f"{ccpu.get('pass')}, byte_identical="
-                     f"{ccpu.get('byte_identical')}")
+    last = nested["results"][-1] if nested.get("results") else {}
+    for final in dirs:
+        meta_path = final / "model_meta.json"
+        if not meta_path.exists():
+            lines.append(f"### 包 `{final}`（尚未构建）")
+            continue
+        meta = json.loads(meta_path.read_text(encoding="utf8"))
+        sub = final / "submission"
+        civ = json.loads((sub / "verification.json").read_text(encoding="utf8")) \
+            if (sub / "verification.json").exists() else {}
+        ccpu = json.loads((sub / "verification_cpu.json").read_text(encoding="utf8")) \
+            if (sub / "verification_cpu.json").exists() else {}
+        mode = "双向" if meta.get("bidirectional") else "因果"
+        fusion = meta.get("state_fusion") or {}
+        dec = meta.get("decision") or {}
+        dec = dec.get("scan3", dec) if isinstance(dec, dict) else dec
+        dec = dec.get("decision", dec) if isinstance(dec, dict) else dec
+        lines.append(f"### 包 `{final.name}`")
+        lines.append(f"- 模式：{mode}；特征 {len(meta.get('features', []))} 列；"
+                     f"origin={meta.get('origin')}")
+        lines.append(f"- 自训练：α={meta.get('self_train_alpha')}，"
+                     f"轮次={meta.get('self_train_rounds')}")
+        if isinstance(dec, dict):
+            lines.append(f"- 决策：threshold={dec.get('threshold')}，"
+                         f"长段取值={dec.get('long_value')}")
+        lines.append(f"- 状态融合：w={fusion.get('weight', 0)} "
+                     f"scale={fusion.get('scale')} floor={fusion.get('floor')}")
+        cfg = _config_key_from_meta(meta)
+        if (meta.get("state_fusion") or {}).get("weight"):
+            diag = last.get("score") if last.get("config") == cfg else None
+            note = "（含状态融合，来自外层窗主结果）"
+        else:
+            diag = _ablation_score(cfg, last.get("fold"))
+            note = "（无融合消融行，阈值仅由内层窗选择）"
+        if diag is not None:
+            lines.append(f"- 最新外层窗（{last.get('fold')}）该配置本地诊断评分 "
+                         f"{diag:.2f}{note}；跨包挑选属于生产决策，"
+                         f"不再视为独立验证")
+        for path in (sub / "result.zip", sub / "submission_code.zip"):
+            if path.exists():
+                lines.append(f"- `{path}` SHA256={sha256(path)}")
+        if civ:
+            lines.append(f"- 独立复现（默认系统临时目录）：pass={civ.get('pass')}, "
+                         f"byte_identical={civ.get('byte_identical')}, "
+                         f"CSV SHA256={civ.get('sha256_reproduced_csv')}")
+        if ccpu:
+            lines.append(f"- CPU 回退复现（CUDA_VISIBLE_DEVICES=''）："
+                         f"pass={ccpu.get('pass')}, "
+                         f"byte_identical={ccpu.get('byte_identical')}")
+        lines.append("")
+    lines.append("说明：状态转移融合经三个互不重叠外层窗检验不稳定"
+                 "（内层 F2 增益约 +2.7，F3 外层回落约 −0.84），"
+                 "因此主推 R4 家族基线包（α=0.3、2 轮、无融合）；"
+                 "融合包按嵌套选择规则生成供对照。是否提交由用户决定。")
     return "\n".join(lines)
 
 

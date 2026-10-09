@@ -94,6 +94,31 @@ class FoldData:
                     .to_numpy(dtype=str))
 
 
+def verify_scene_consistency(fold: "FoldData", horizon: int):
+    """Review check: pseudo-scene origins/targets must be internally consistent.
+
+    - every target is strictly after its own scene origin,
+    - every target is inside (origin, origin+horizon] of the scene,
+    - no scene target lies after the fold origin (no future-label feature),
+    - origins follow the fixed stride grid (deduplicated by construction).
+    """
+    q = fold.qtrain
+    if len(q) == 0:
+        raise ValueError("Empty scene table")
+    origin = pd.Timestamp(fold.origin)
+    gap = (pd.to_datetime(q.PROD_DATE) - pd.to_datetime(q["origin"])).dt.days
+    if not (gap > 0).all():
+        raise ValueError("Pseudo-scene target at/before its origin")
+    if not (gap <= horizon).all():
+        raise ValueError("Pseudo-scene target beyond origin+horizon")
+    if not (pd.to_datetime(q.PROD_DATE) <= origin).all():
+        raise ValueError("Pseudo-scene target after the fold origin")
+    return dict(scenes=int(q["origin"].nunique()), rows=int(len(q)),
+                min_gap=int(gap.min()), max_gap=int(gap.max()),
+                max_target=str(pd.to_datetime(q.PROD_DATE).max().date()),
+                fold_origin=str(origin.date()))
+
+
 def build_fold(data_dir, name, origin, *, horizon=92, with_v2=True,
                allow_future=False, max_rows=70000):
     """Materialize training scenes (labels <= origin) and the window rows."""
@@ -121,12 +146,14 @@ def build_fold(data_dir, name, origin, *, horizon=92, with_v2=True,
                 allow_future=allow_future, labels=historical,
                 with_v2=with_v2)
     xw = xw.reindex(columns=list(xt.columns))
-    return FoldData(name=name, origin=origin, xt=xt,
+    fold = FoldData(name=name, origin=origin, xt=xt,
                     yt=qtrain.OPTIMAL_LAG_DAYS.to_numpy(int),
                     xw=xw, yw=window.OPTIMAL_LAG_DAYS.to_numpy(int),
                     qtrain=qtrain, qwindow=qwindow, norm=norm,
                     store_train=store_train, store_window=store_window,
                     signals=signals, labels=historical, ds=ds)
+    fold.scene_check = verify_scene_consistency(fold, horizon)
+    return fold
 
 
 def fit_predict_window(xt, yt, xw, config, *, seeds=(42, 52, 62), trees=400,

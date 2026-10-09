@@ -1,5 +1,12 @@
 # V3 Engineering and GPU Experiment Requirements
 
+> **Status 2026-10-10**: the nested rolling-origin validation round (RTX 4060
+> 8GB) replaced the audit-selected protocol; see `../V3_REPORT.md` (generated
+> from `v3/results/*` and `model_meta.json`). Old audit/recent46 numbers are
+> marked exploratory. State-transition fusion, self-training ablations and
+> portable verification are covered there; small Transformer / foundation
+> experiments remain unrun unless their documented stopping rules are met.
+
 **Scope**: `KunLun/IACHOI`. Start with V2 audit 55.25 as honest baseline,
 target 75.9088+ and strive for 80 **only if the official leaderboard confirms**.
 No leakage or pseudo-improvements. This file is the task specification for a
