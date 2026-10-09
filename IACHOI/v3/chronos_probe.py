@@ -39,6 +39,8 @@ def main():
     ap.add_argument("--checkpoint", default="amazon/chronos-t5-small")
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--sample", type=int, default=0)
+    ap.add_argument("--device", default="auto",
+                    help="auto | cpu | cuda (auto prefers CUDA when present)")
     args = ap.parse_args()
 
     ds = read_dataset(args.data_dir, need_test=False)
@@ -61,7 +63,11 @@ def main():
         seqs[i] = store.window(r.WELL_GROUP_NAME, r.PROD_DATE, snap, norm)
 
     from chronos import ChronosPipeline
-    pipe = ChronosPipeline.from_pretrained(args.checkpoint, device_map="cuda")
+    device = args.device
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    print(f"[chronos] device={device}", flush=True)
+    pipe = ChronosPipeline.from_pretrained(args.checkpoint, device_map=device)
 
     feats = {}
     for name in args.channels:
@@ -72,7 +78,7 @@ def main():
         x = torch.where(torch.as_tensor(mask), x, torch.zeros_like(x))
         out = []
         for k in range(0, len(x), args.batch):
-            fc = pipe.predict(x[k:k + args.batch].to("cuda"),
+            fc = pipe.predict(x[k:k + args.batch].to(device),
                               prediction_length=args.predict)
             # fc: [B, num_quantiles, H] -> median is the middle quantile
             med = fc[:, fc.shape[1] // 2, :].float().cpu().numpy()

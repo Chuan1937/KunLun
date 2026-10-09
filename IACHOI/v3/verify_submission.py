@@ -33,6 +33,15 @@ def main():
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--out", default=None)
     ap.add_argument("--python", default=sys.executable)
+    ap.add_argument("--tmp-dir", default=None,
+                    help="Parent directory for the isolated reproduction "
+                         "workspace (default: the system temporary directory; "
+                         "no hard-coded server path)")
+    ap.add_argument("--timeout", type=int, default=3600,
+                    help="Seconds allowed for the packaged predict.py")
+    ap.add_argument("--expected-rows", type=int, default=11020,
+                    help="Official template row count (11020); configurable "
+                         "only for tests with synthetic templates")
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args()
 
@@ -43,7 +52,11 @@ def main():
         if not p.exists():
             raise FileNotFoundError(p)
 
-    work = Path(tempfile.mkdtemp(prefix="v3_repro_", dir="/tmp/opencode"))
+    parent = Path(args.tmp_dir) if args.tmp_dir else None
+    if parent is not None:
+        parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="v3_repro_", dir=str(parent) if parent
+                                 else None))
     report = dict(work_dir=str(work), result_zip=str(result_zip),
                   code_zip=str(code_zip))
     try:
@@ -61,7 +74,7 @@ def main():
         cmd = [args.python, "predict.py", "--data_dir",
                str(Path(args.data_dir).resolve()), "--output", str(out_csv)]
         proc = subprocess.run(cmd, cwd=work / "code", capture_output=True,
-                              text=True, timeout=3600)
+                              text=True, timeout=args.timeout)
         report["predict_returncode"] = proc.returncode
         report["predict_stdout_tail"] = proc.stdout[-1500:]
         report["predict_stderr_tail"] = proc.stderr[-1500:]
@@ -91,7 +104,7 @@ def main():
         report["pass"] = all([report["byte_identical"],
                               report["order_matches_template"],
                               report["no_nan"], report["integer_0_45"],
-                              report["rows"] == 11020])
+                              report["rows"] == args.expected_rows])
     finally:
         if args.keep:
             report["kept_work_dir"] = str(work)

@@ -16,7 +16,6 @@ import zipfile
 import joblib
 import numpy as np
 import pandas as pd
-from lightgbm import LGBMClassifier, LGBMRegressor
 
 from features import (read_dataset, build_signals, add_event_signals,
                       add_field_signals, add_cross_label_features, assemble,
@@ -65,6 +64,9 @@ def training_queries(labels, until, horizon=92, max_rows=170000):
 
 
 def fit_models(x, y, n_estimators=450, threads=8, seeds=(42,)):
+    # LightGBM is optional on hosts that only run the XGBoost scan/backtest
+    # paths; import lazily so this module stays importable without it.
+    from lightgbm import LGBMClassifier, LGBMRegressor
     names = list(x.columns)
     y = np.asarray(y, dtype=int)
     cls = (y <= 3).astype(int)
