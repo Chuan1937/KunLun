@@ -1,13 +1,20 @@
 # IACHOI V3 — Cross-stream lag Transformer (research, not leaderboard submission yet)
 
-> **V3 execution results (2026-10-08)**: see [`../V3_REPORT.md`](../V3_REPORT.md).
-> Local best (92-day audit window): **scanv2_causal = 58.41** vs V2 baseline 55.25
-> (+3.16); 46-day window: 60.35 causal / 61.27 bidirectional. The final
-> submission artifacts live in `runs_v3_agent/final_scan_causal/submission/`
-> (server-local, gitignored). Bidirectional raw lookahead gave **no stable
-> gain**; the recommended model is the causal lag-scan GBDT.
+> **2026-10-09 validation round (RTX 4060 8GB)**: the audit window was
+> previously reused for model selection, so all old audit/recent46 numbers are
+> **exploratory**. The nested rolling-origin protocol
+> (`v3/nested_backtest.py`) now selects every hyper-parameter on strictly
+> earlier, non-overlapping inner windows and evaluates on three disjoint
+> 92-day outer windows (F1/F2/F3). See [`../V3_REPORT.md`](../V3_REPORT.md)
+> for the generated, artifact-backed result tables. The previous 55.25 V2
+> audit baseline remains a historical (exploratory) number, not a clean
+> holdout either.
+>
+> State-transition models (`v3/state_transition.py`), portable verification
+> (`v3/verify_submission.py`) and generated submission docs (`v3/gen_docs.py`)
+> are part of this round.
 
-This implementation **does not replace V2**. It has not been trained on the official dataset in this PR. Previous V2 **audit = 55.25**, not a V3 score. 75.9088 (first-place A board) / 80 points are **targets**, not promises.
+This implementation **does not replace V2**. 75.9088 (first-place A board) / 80 points are **targets**, not promises.
 
 ## Main idea
 
@@ -109,19 +116,25 @@ python -m v3.lookahead --data-dir data --work-dir runs_v3_feature_bi \
 ## V3 server-agent additions (P0–P6)
 
 New runnable tooling added on this branch (all server-local outputs in
-`runs_v3_agent/`, gitignored):
+`runs_v3_agent/` or `runs_v3_nested/`, gitignored):
 
 ```bash
 # P0 audit + tests
-python -m pytest v3/tests -q                     # 28 tests incl. leakage/masking/numerics
+python -m pytest v3/tests -q                     # 41 tests incl. leakage/masking/numerics
 python -m v3.audit_data --data-dir ./data        # data fingerprint + drift + graph stats
 
 # P1/P2 controlled ablations (GPU XGBoost + in-model GPU profiles)
 python -m v3.scan --data-dir ./data --work-dir runs/scanv2_causal \
-  --engine xgb --trees 400 --threads 8 --with-v2-features     # best local model
+  --engine xgb --trees 400 --threads 8 --with-v2-features     # historical best (exploratory)
 python -m v3.lookahead --data-dir ./data --work-dir runs/lookahead_bi --bidirectional
 
-# Label-mechanism probes (negative results documented in V3_REPORT.md)
+# 2026-10-09 nested rolling-origin protocol (inner selection, outer scoring)
+python -m v3.nested_backtest --data-dir ./data --work-dir runs_v3_nested/full \
+  --trees 400 --depth 5 --seeds 42 52 62 --threads 8 --max-rows 70000 \
+  --max-bin 128 --state-fusion --state-trees 200 --device cuda
+python -m v3.selftrain_probe --data-dir ./data --work-dir runs_v3_probe
+
+# label-mechanism probes (negative results documented in V3_REPORT.md)
 python -m v3.profile_vs_labels
 python -m v3.phase_hypothesis
 python -m v3.test_prior_probe
@@ -130,12 +143,14 @@ python -m v3.test_prior_probe
 python -m v3.caldec --cal-npz ... --audit-npz ...
 python -m v3.fuse --work-dirs ... ...
 
-# P6 final GBDT submission (causal)
-python -m v3.scan_final train   --work-dir runs/final --decision-json runs/scanv2_causal/scan_decisions.json \
-  --seeds 42 52 62 --trees 400 --with-v2-features
-python -m v3.scan_final predict --work-dir runs/final
-python -m v3.scan_final pack    --work-dir runs/final
-python -m v3.verify_submission  --submission-dir runs/final/submission --data-dir ./data
+# P6 final GBDT submission (nested-selected configuration)
+python -m v3.submit_from_nested --nested-work runs_v3_nested/full \
+  --work-dir runs_v3_nested/final --data-dir ./data
+python -m v3.verify_submission --submission-dir runs_v3_nested/final/submission \
+  --data-dir ./data
+python -m v3.export_results --work-dir runs_v3_nested/full   # tracked result tables
+python -m v3.make_report --nested runs_v3_nested/full \
+  --final-dir runs_v3_nested/final --out V3_REPORT.md
 ```
 
 Transformer notes: `--lookahead 45` (default) extends the sequence to 141 days;

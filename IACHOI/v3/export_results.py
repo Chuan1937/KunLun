@@ -11,7 +11,6 @@ Usage: python -m v3.export_results --work-dir runs_v3_nested/full
 """
 from __future__ import annotations
 import argparse
-import csv
 import json
 from pathlib import Path
 

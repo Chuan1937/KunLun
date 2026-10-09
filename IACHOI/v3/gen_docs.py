@@ -111,6 +111,8 @@ def load_decision(meta):
     raw = meta.get("decision")
     if isinstance(raw, dict) and "scan3" in raw:
         return raw["scan3"]
+    if isinstance(raw, dict) and "decision" in raw:
+        return raw["decision"]
     return raw or {}
 
 

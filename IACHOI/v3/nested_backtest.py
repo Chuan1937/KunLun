@@ -360,6 +360,69 @@ def stratified_metrics(fold_preds, values, p_eval, dec):
     return out
 
 
+def checkpoint_paths(work, name):
+    base = Path(work) / f"ckpt_{name}"
+    return base.with_suffix(".npz"), base.with_suffix(".json")
+
+
+def save_checkpoint(path, meta_path, fold, preds, state_probs, info, args):
+    arrays = {"y": preds["y"], "persistence": preds["persistence"],
+              "meta_group": preds["meta"]["group"],
+              "meta_indicator": preds["meta"]["indicator"],
+              "meta_date": preds["meta"]["date"]}
+    for cfg in CONFIGS:
+        ckey = config_key(cfg)
+        for tag in ("p", "s", "l"):
+            arrays[f"cfg|{ckey}|{tag}"] = preds[ckey][tag]
+    if args.state_fusion:
+        for scale, floor in STATE_VARIANTS:
+            arrays[f"st|{scale}|{floor}"] = state_probs[(scale, floor)]
+    np.savez_compressed(path, **arrays)
+    meta_path.write_text(json.dumps(dict(
+        name=fold.name, origin=str(fold.origin.date()),
+        seeds=list(args.seeds), trees=int(args.trees), depth=int(args.depth),
+        max_bin=int(args.max_bin), with_v2=bool(args.with_v2),
+        horizon=int(args.horizon), state_fusion=bool(args.state_fusion),
+        n_train=int(len(fold.xt)), n_window=int(len(fold.xw)),
+        runtime_s=float(getattr(fold, "runtime_s", 0.0)),
+        gpu_peak_mib=int(getattr(fold, "gpu_peak_mib", 0)),
+        state_info=info or {}), indent=2, ensure_ascii=False), encoding="utf8")
+
+
+def load_checkpoint(path, meta_path, fold, args):
+    if not (path.exists() and meta_path.exists()):
+        return None
+    meta = json.loads(meta_path.read_text(encoding="utf8"))
+    expected = dict(name=fold.name, origin=str(fold.origin.date()),
+                    seeds=list(args.seeds), trees=int(args.trees),
+                    depth=int(args.depth), max_bin=int(args.max_bin),
+                    with_v2=bool(args.with_v2), horizon=int(args.horizon),
+                    state_fusion=bool(args.state_fusion))
+    if any(meta.get(k) != v for k, v in expected.items()):
+        return None
+    if meta.get("n_train") != len(fold.xt):
+        return None
+    data = np.load(path, allow_pickle=False)
+    preds = {}
+    for cfg in CONFIGS:
+        ckey = config_key(cfg)
+        preds[ckey] = {tag: data[f"cfg|{ckey}|{tag}"] for tag in ("p", "s", "l")}
+    preds["y"] = data["y"]
+    preds["persistence"] = data["persistence"]
+    preds["meta"] = dict(group=data["meta_group"],
+                         indicator=data["meta_indicator"],
+                         date=data["meta_date"])
+    probs = {}
+    if args.state_fusion:
+        for scale, floor in STATE_VARIANTS:
+            key = f"st|{scale}|{floor}"
+            if key in data:
+                probs[(scale, floor)] = data[key]
+    fold.runtime_s = meta.get("runtime_s", 0.0)
+    fold.gpu_peak_mib = meta.get("gpu_peak_mib", 0)
+    return preds, probs, meta.get("state_info", {})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", default="./data")
@@ -414,17 +477,35 @@ def main():
                                    with_v2=args.with_v2,
                                    max_rows=args.max_rows)
         log(f"[{name}] origin={fold.origin.date()} "
-            f"train={fold.xt.shape} window={fold.xw.shape}")
-        preds = fit_configs_for_fold(fold, args, monitor, log)
-        preds["y"] = fold.yw
-        preds["persistence"] = persistence_predictions(fold)
-        preds["meta"] = fold.window_meta()
+            f"train={fold.xt.shape} window={fold.xw.shape} "
+            f"scenes={fold.scene_check['scenes']} "
+            f"gap=({fold.scene_check['min_gap']},{fold.scene_check['max_gap']}) "
+            f"max_target={fold.scene_check['max_target']}")
+        preds = None
+        probs = {}
+        info = {}
+        ckpt_npz, ckpt_json = checkpoint_paths(work, name)
+        loaded = load_checkpoint(ckpt_npz, ckpt_json, fold, args)
+        if loaded is not None:
+            preds, probs, info = loaded
+            log(f"[{name}] loaded checkpoint "
+                f"(runtime {fold.runtime_s:.0f}s, gpu_peak {fold.gpu_peak_mib})")
+        else:
+            preds = fit_configs_for_fold(fold, args, monitor, log)
+            if args.state_fusion:
+                model, probs, info = build_state_probabilities(fold, args, log)
+            # window labels are attached only for scoring/checkpointing; they
+            # never enter features, fitting or selection.
+            preds["y"] = fold.yw
+            preds["persistence"] = persistence_predictions(fold)
+            preds["meta"] = fold.window_meta()
+            save_checkpoint(ckpt_npz, ckpt_json, fold, preds, probs, info,
+                            args)
+            log(f"[{name}] checkpoint saved")
         fold_data[name] = fold
         fold_preds[name] = preds
-        if args.state_fusion:
-            model, probs, info = build_state_probabilities(fold, args, log)
-            state_probs[name] = probs
-            state_info[name] = info
+        state_probs[name] = probs
+        state_info[name] = info
 
     fusion_weights = FUSION_WEIGHTS if args.state_fusion else (0.0,)
     results = []
@@ -443,6 +524,7 @@ def main():
             # default; nothing is selected on this window.
             best = dict(config="a0_r0", alpha=0.0, rounds=0,
                         pseudo_thr=0.0, fusion_w=0.0, variant=None,
+                        state_variant="None",
                         mean_inner=float("nan"), worst_inner=float("nan"))
             log(f"[{name}] no inner folds; fixed default config a0_r0 "
                 f"with decision {DEFAULT_DECISION}")
@@ -456,20 +538,19 @@ def main():
         # the final pipeline; never selected on this outer window's labels.
         dec_dir = work / "decisions"
         dec_dir.mkdir(exist_ok=True)
-        (dec_dir / f"outer_{name}.json").write_text(json.dumps(dict(
+        best_record = dict(
             fold=name, origin=str(fold_data[name].origin.date()),
-            config=best["config"], alpha=best["alpha"], rounds=best["rounds"],
-            pseudo_thr=best["pseudo_thr"], fusion_w=best["fusion_w"],
-            state_variant=best["state_variant"],
+            config=best.get("config", "a0_r0"),
+            alpha=best.get("alpha", 0.0), rounds=best.get("rounds", 0),
+            pseudo_thr=best.get("pseudo_thr", 0.0),
+            fusion_w=best.get("fusion_w", 0.0),
+            state_variant=best.get("state_variant", "None"),
             decision=out["decision"], selection_scope=out["selection_scope"],
-            inner=inner), indent=2, ensure_ascii=False), encoding="utf8")
-        (dec_dir / "final_decision.json").write_text(json.dumps(dict(
-            fold=name, config=best["config"], alpha=best["alpha"],
-            rounds=best["rounds"], pseudo_thr=best["pseudo_thr"],
-            fusion_w=best["fusion_w"],
-            state_variant=best["state_variant"],
-            decision=out["decision"], selection_scope=out["selection_scope"],
-            inner=inner), indent=2, ensure_ascii=False), encoding="utf8")
+            inner=inner)
+        (dec_dir / f"outer_{name}.json").write_text(json.dumps(
+            best_record, indent=2, ensure_ascii=False), encoding="utf8")
+        (dec_dir / "final_decision.json").write_text(json.dumps(
+            best_record, indent=2, ensure_ascii=False), encoding="utf8")
         # per-config outer diagnostic: decision chosen on inner folds only,
         # for every self-training candidate (control-variable ablation table).
         for cfg in CONFIGS:

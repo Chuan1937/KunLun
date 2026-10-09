@@ -195,6 +195,17 @@ def test_generated_readme_follows_meta_bidirectional_and_fusion():
     assert "w=0.25" in text
 
 
+def test_generated_readme_unwraps_nested_decision_record():
+    from v3.gen_docs import render_readme
+    nested_decision = dict(
+        fold="F3", config="a0.3_r2_p0.4", fusion_w=0.25,
+        decision=dict(threshold=0.3, long_value=5, use_long_head=False),
+        selection_scope="inner:F1,F2")
+    text = render_readme(_meta(decision=nested_decision))
+    assert "threshold=0.3" in text
+    assert "长段取值=5" in text
+
+
 # --------------------------------------------------------------------------
 # portable submission verification
 # --------------------------------------------------------------------------
@@ -258,6 +269,54 @@ def test_training_scene_origins_and_targets_are_consistent():
     assert (q.merge(labels, on=["WELL_GROUP_NAME", "PROD_INDICATOR",
                                 "PROD_DATE"], how="left")
             .OPTIMAL_LAG_DAYS_y.notna().all())
+
+
+def test_checkpoint_roundtrip(tmp_path):
+    import argparse
+    from v3 import nested_backtest as nb
+
+    class Fold:
+        pass
+
+    fold = Fold()
+    fold.name = "X"
+    fold.origin = pd.Timestamp("2025-06-01")
+    fold.xt = np.zeros((10, 3))
+    fold.xw = np.zeros((4, 3))
+    fold.runtime_s = 1.5
+    fold.gpu_peak_mib = 123
+    args = argparse.Namespace(seeds=[42], trees=5, depth=2, max_bin=16,
+                              with_v2=True, horizon=92, state_fusion=True)
+    n = 4
+    preds = {"y": np.arange(n), "persistence": np.ones(n),
+             "meta": dict(group=np.array(["G1"] * n),
+                          indicator=np.array(["I1"] * n),
+                          date=np.array(["2025-06-02"] * n))}
+    for cfg in nb.CONFIGS:
+        ckey = nb.config_key(cfg)
+        preds[ckey] = dict(p=np.full(n, 0.2), s=np.full(n, 1.0),
+                           l=np.full(n, 9.0))
+    probs = {v: np.full(n, 0.3) for v in nb.STATE_VARIANTS}
+    ckpt = tmp_path / "ckpt_X"
+    nb.save_checkpoint(ckpt.with_suffix(".npz"),
+                       ckpt.with_suffix(".json"), fold, preds, probs,
+                       {"rows": 1}, args)
+    loaded = nb.load_checkpoint(ckpt.with_suffix(".npz"),
+                                ckpt.with_suffix(".json"), fold, args)
+    assert loaded is not None
+    loaded_preds, loaded_probs, loaded_info = loaded
+    np.testing.assert_allclose(loaded_preds["y"], preds["y"])
+    np.testing.assert_allclose(
+        loaded_preds[nb.config_key(nb.CONFIGS[-1])]["p"],
+        preds[nb.config_key(nb.CONFIGS[-1])]["p"])
+    assert loaded_preds["meta"]["group"].tolist() == ["G1"] * n
+    np.testing.assert_allclose(loaded_probs[(1.0, 0.0)],
+                               probs[(1.0, 0.0)])
+    assert loaded_info == {"rows": 1}
+    # parameter mismatch refuses to load
+    args2 = argparse.Namespace(**{**vars(args), "trees": 6})
+    assert nb.load_checkpoint(ckpt.with_suffix(".npz"),
+                              ckpt.with_suffix(".json"), fold, args2) is None
 
 
 def test_verify_submission_default_tmpdir_and_cpu_fallback(tmp_path):

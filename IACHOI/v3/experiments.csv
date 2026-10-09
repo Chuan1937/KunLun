@@ -1,0 +1,13 @@
+experiment_id,git_commit,branch,date,model,feature_mode,outer_window,inner_selection,horizon,seeds,train_rows,config,fusion_w,state_variant,score,segment_accuracy,short_mae,long_mae,persistence_score,gpu_peak_mib,runtime_s,status,notes
+V2-historical,,,,LightGBM 3-head x3,v2_causal,audit92,,,,,,,,55.25,,,,,,,historical_baseline,V2 baseline reported before V3; audit window later reused for model development => exploratory
+S3-scanv2-causal,,,,XGBoost scanv2,v2+scan profiles,audit92,,,,,,,,58.41,,,,,,,exploratory_audit_selected,threshold picked on calibration; alpha not used; audit reused in later rounds
+R2-joint-threshold,,,,XGBoost scanv2,,audit92,,,,,,,,58.67,,,,,,,exploratory_audit_selected,joint dual-window threshold 0.35; audit used in later selection rounds
+R3-3seed-thr0.40,,,,XGBoost scanv2 x3 seeds,,audit92,,,,,,,,59.08,,,,,,,exploratory_audit_selected,thr 0.40 on calibration windows
+R3-selftrain-a0.3-r1,,,,XGBoost scanv2 x3 seeds + self-training,,audit92,,,,,,,,59.54,,,,,,,exploratory_audit_selected,alpha selected BY audit score (invalid selection; superseded by nested run)
+R4-selftrain-a0.3-r2,,,,XGBoost scanv2 x3 seeds + self-training,,audit92,,,,,,,,59.62,,,,,,,exploratory_audit_selected,rounds selected BY audit score (invalid selection; superseded by nested run)
+R4-moment-frozen,,,,MOMENT-1-small frozen + GBDT,,audit92,,,,,,,,58.63,,,,,,,negative,frozen embeddings no gain
+R5-chronos-probe,,,,Chronos-1.5.3 zero-shot,,recent46(subset of audit),,,,,,,,,,,,,,,negative,downstream segment AUC 0.524; recent46 is a subset of audit => not independent
+R5-graph2-features,,,,XGBoost scanv2 + cross-group sync,,audit92,,,,,,,,58.44,,,,,,,negative,neutral/negative; rejected
+R5-recency-halflife120,,,,XGBoost scanv2 recency weighted,,audit92,,,,,,,,58.7,,,,,,,negative,worse on second window
+R3-hysteresis,,,,dual-threshold hysteresis,,audit92,,,,,,,,59.07,,,,,,,negative,degenerate to symmetric threshold
+smoke-nested-30trees,,,,nested_backtest plumbing test,,"S1,S2",,,,,,,,,,,,,,,smoke_only,30 trees / 2000 rows to validate the nested protocol; not a model result
