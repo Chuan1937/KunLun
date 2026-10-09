@@ -81,7 +81,8 @@ def train(args):
             bundle = fit_xgb_heads(x_tr, y_tr, trees=args.trees,
                                    threads=args.threads, seed=seed,
                                    device=args.device, depth=args.depth,
-                                   sample_weight=weight)
+                                   sample_weight=weight,
+                                   max_bin=getattr(args, "max_bin", None))
             bundles.append(bundle)
             print(f"[final] {tag} seed {seed}", flush=True)
         return bundles
@@ -107,9 +108,10 @@ def train(args):
             xv = add_r2_features(xv, q_test, labels, ds)
         dec = None
         if args.decision_json:
-            dec = json.loads(Path(args.decision_json).read_text(
-                encoding="utf8")).get("scan3")
-        thr = float(dec["threshold"]) if dec else 0.35
+            raw_dec = json.loads(Path(args.decision_json).read_text(
+                encoding="utf8"))
+            dec = raw_dec.get("scan3") or raw_dec.get("decision") or raw_dec
+        thr = float(getattr(args, "pseudo_thr", 0.40) or 0.40)
         x_all = pd.concat([xt, xv], ignore_index=True)
         w = np.concatenate([np.ones(len(xt)), np.full(len(xv), alpha)])
         print(f"[final] self-training rows={len(xv)} alpha={alpha} "
@@ -132,12 +134,23 @@ def train(args):
         for tag in ("clf", "short", "long"):
             path = work / "models" / f"{tag}_{seed}.ubj"
             path.parent.mkdir(parents=True, exist_ok=True)
-            bundle[tag].save_model(str(path))
+            bundle[tag].get_booster().save_model(str(path))
     if args.multiclass:
         mc = fit_xgb_multiclass(xt, y, trees=max(150, args.trees // 2),
                                 threads=args.threads, seed=args.seeds[0],
                                 device=args.device)
-        mc.save_model(str(work / "models" / "multiclass.ubj"))
+        mc.get_booster().save_model(str(work / "models" / "multiclass.ubj"))
+    fusion_weight = float(getattr(args, "state_fusion_weight", 0.0) or 0.0)
+    if fusion_weight > 0:
+        from v3.state_transition import HazardModel, build_raw_store
+        raw = build_raw_store(ds, origin)
+        hazard = HazardModel()
+        info = hazard.fit(labels, raw, origin, device="cpu",
+                          trees=int(getattr(args, "hazard_trees", 200)),
+                          seed=args.seeds[0])
+        hazard.save(work / "models")
+        print(f"[final] hazard rows={info['rows']} "
+              f"pos_rate={info['positive_rate']:.4f}", flush=True)
     meta = dict(origin=str(origin.date()), horizon=args.horizon,
                 bidirectional=bool(args.bidirectional),
                 with_v2_features=bool(args.with_v2_features),
@@ -146,9 +159,16 @@ def train(args):
                 self_train_rounds=int(rounds),
                 seeds=list(args.seeds), trees=int(args.trees),
                 depth=int(getattr(args, "depth", 5)),
+                max_bin=int(getattr(args, "max_bin", 0) or 0),
                 features=list(map(str, xt.columns)),
                 norm_mu=norm[0].tolist(), norm_scale=norm[1].tolist(),
                 multiclass=bool(args.multiclass),
+                state_fusion=dict(
+                    weight=fusion_weight,
+                    scale=float(getattr(args, "hazard_scale", 1.0)),
+                    floor=float(getattr(args, "hazard_floor", 0.0)),
+                    trees=int(getattr(args, "hazard_trees", 200)))
+                if fusion_weight > 0 else None,
                 decision=json.loads(Path(args.decision_json).read_text(
                     encoding="utf8")) if args.decision_json else None)
     (work / "model_meta.json").write_text(
@@ -219,7 +239,26 @@ def infer_test(data_dir, work):
     p = np.clip(np.mean(ps, axis=0), 0.001, 0.999)
     s = np.clip(np.mean(ss, axis=0), 0, 3)
     l = np.clip(np.mean(ls, axis=0), 4, 45)
-    dec = meta["decision"]["scan3"] if meta["decision"] else None
+    fusion = meta.get("state_fusion") or {}
+    p_state = None
+    if fusion.get("weight"):
+        from v3.state_transition import HazardModel, build_raw_store
+        hazard = HazardModel.load(work / "models")
+        raw_state = build_raw_store(ds, origin + pd.Timedelta(days=meta["horizon"]))
+        p_state = hazard.predict_rows(labels, raw_state, origin, q,
+                                      horizon=meta["horizon"],
+                                      hazard_scale=float(fusion.get("scale", 1.0)),
+                                      hazard_floor=float(fusion.get("floor", 0.0)))
+        p = np.clip((1.0 - float(fusion["weight"])) * p +
+                    float(fusion["weight"]) * p_state, 0.001, 0.999)
+        print(f"[final] state fusion w={fusion['weight']} "
+              f"scale={fusion.get('scale')} floor={fusion.get('floor')}",
+              flush=True)
+    dec = meta["decision"] if meta["decision"] else None
+    if isinstance(dec, dict) and "scan3" in dec:
+        dec = dec["scan3"]
+    elif isinstance(dec, dict) and "decision" in dec:
+        dec = dec["decision"]
     if dec and dec.get("use_long_head"):
         values = threshold_actions(p, s, l, dec)
     elif dec:
@@ -228,7 +267,7 @@ def infer_test(data_dir, work):
         raise ValueError("No calibration decision stored; refuse to guess")
     if len(values) != 11020:
         raise ValueError(f"Expected 11020 predictions, got {len(values)}")
-    extras = dict(p_short=p, pred_short=s, pred_long=l,
+    extras = dict(p_short=p, pred_short=s, pred_long=l, p_state=p_state,
                   groups=q.WELL_GROUP_NAME.to_numpy(),
                   dates=q.PROD_DATE.to_numpy(dtype=str),
                   indicators=q.PROD_INDICATOR.to_numpy())
@@ -269,16 +308,32 @@ def pack(args):
     for path in required:
         if not path.exists():
             raise FileNotFoundError(f"Missing {path}; run train and predict first")
+    meta = json.loads((work / "model_meta.json").read_text(encoding="utf8"))
+    verification_path = out / "verification.json"
+    nested_path = getattr(args, "nested_results", None)
+    from v3.gen_docs import render_readme
+    readme = render_readme(
+        meta,
+        json.loads(verification_path.read_text(encoding="utf8"))
+        if verification_path.exists() else None,
+        json.loads(Path(nested_path).read_text(encoding="utf8"))
+        if nested_path and Path(nested_path).exists() else None)
     with zipfile.ZipFile(out / "submission_code.zip", "w", zipfile.ZIP_DEFLATED) as z:
-        z.write(root / "v3" / "SUBMISSION_README.md", arcname="README.md")
+        z.writestr("README.md", readme)
         z.write(root / "v3" / "entrypoint_scan.py", arcname="predict.py")
         for name in ("features.py", "scoring.py"):
             z.write(root / name, arcname=name)
         z.write(root / "v3" / "requirements-scan.txt", arcname="requirements.txt")
-        for name in ("__init__.py", "data.py", "scan.py", "scan_final.py"):
+        names = ["__init__.py", "data.py", "scan.py", "scan_final.py"]
+        if (meta.get("state_fusion") or {}).get("weight"):
+            names.append("state_transition.py")
+        for name in names:
             z.write(root / "v3" / name, arcname="v3/" + name)
         z.write(work / "model_meta.json", arcname="model_meta.json")
-        for f in sorted((work / "models").glob("*.ubj")):
+        model_files = sorted((work / "models").glob("*.ubj"))
+        if (meta.get("state_fusion") or {}).get("weight"):
+            model_files += sorted((work / "models").glob("hazard_meta.json"))
+        for f in model_files:
             z.write(f, arcname="models/" + f.name)
     print("[final] packed", out / "submission_code.zip", flush=True)
 
@@ -293,11 +348,25 @@ def main():
     ap.add_argument("--seeds", nargs="+", type=int, default=[42, 52, 62])
     ap.add_argument("--trees", type=int, default=400)
     ap.add_argument("--depth", type=int, default=5)
+    ap.add_argument("--max-bin", type=int, default=256,
+                    help="XGBoost max_bin (128/256 keeps 8GB GPUs comfortable)")
     ap.add_argument("--selftrain-alpha", type=float, default=0.0,
                     help="Weight of raw-feature test rows with round-1 pseudo-labels during a second training round")
     ap.add_argument("--selftrain-rounds", type=int, default=1,
                     help="Number of pseudo-label refit rounds (each round re-labels from the current ensemble)")
-    ap.add_argument("--threads", type=int, default=16)
+    ap.add_argument("--pseudo-thr", type=float, default=0.40,
+                    help="Probability cut for pseudo short-segment labels "
+                         "(frozen 0.40 rule; independent of the decision "
+                         "threshold used at inference)")
+    ap.add_argument("--state-fusion-weight", type=float, default=0.0,
+                    help="Weight of the hazard/HSMM P(short) fused with the GBDT "
+                         "probability (selected on inner windows only)")
+    ap.add_argument("--hazard-scale", type=float, default=1.0)
+    ap.add_argument("--hazard-floor", type=float, default=0.0)
+    ap.add_argument("--hazard-trees", type=int, default=200)
+    ap.add_argument("--nested-results", default=None,
+                    help="nested_results.json used to render README.md in pack")
+    ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--horizon", type=int, default=92)
     ap.add_argument("--max-rows", type=int, default=70000)
     ap.add_argument("--device", default="cuda")

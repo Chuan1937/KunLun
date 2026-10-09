@@ -1,133 +1,137 @@
-"""Probe: transductive self-training on the unlabeled forecast window.
+"""Single-level nested self-training probe (no audit-based selection).
 
-Round 1: fit on labeled scenes up to the origin (features only).
-Round 2: add the target window rows with round-1 pseudo-labels at weight alpha
-and refit; evaluate on the true labels of that window (probe only - in the real
-submission the window labels do not exist, which is the point of the method).
+The original probe selected alpha/rounds by maximizing the audit score, which
+invalidated the audit window as an independent evaluation. This rewrite:
 
-Uses only raw features from the window; no labels leak into training.
+1. materializes an *inner* window strictly before the audit origin and selects
+   (alpha, rounds, threshold, long value) on that inner window only;
+2. trains the chosen configuration up to the audit origin, self-trains on the
+   unlabeled audit window and reports the audit score exactly once.
+
+Superseded by the full rolling protocol in ``v3.nested_backtest``; kept as a
+quick single-window probe. Any audit number produced here is labeled
+``exploratory`` because earlier rounds of this project used the audit window
+for model development.
+
+Usage:
+    python -m v3.selftrain_probe --data-dir ./data \
+        --work-dir ./runs_v3_probe --out ./runs_v3_probe/probe.json
 """
 from __future__ import annotations
 import argparse
+import json
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
-from features import read_dataset, attach_history, build_all_signals
-from run import training_queries
-from scoring import official_score, threshold_decision
-from v3.data import SignalStore
-from v3.scan import build_features, feature_matrix, fit_xgb_heads, predict_xgb_heads
+from scoring import official_score, select_threshold_decision
+from v3 import pipeline
+
+CONFIGS = [dict(alpha=a, rounds=r, pseudo_thr=0.40)
+           for a, r in ((0.0, 0), (0.1, 1), (0.1, 2), (0.3, 1), (0.3, 2))]
+
+
+def config_key(cfg):
+    if cfg["alpha"] <= 0 or cfg["rounds"] <= 0:
+        return "a0_r0"
+    return f"a{cfg['alpha']}_r{cfg['rounds']}_p{cfg['pseudo_thr']}"
+
+
+def run(args):
+    ds = pipeline.load_dataset(args.data_dir, need_test=False)
+    end = ds["labels"].PROD_DATE.max()
+    audit_origin = pd.Timestamp(args.audit_origin) if args.audit_origin \
+        else end - pd.Timedelta(days=args.horizon)
+    inner_origin = pd.Timestamp(args.inner_origin) if args.inner_origin \
+        else audit_origin - pd.Timedelta(days=args.horizon)
+    work = Path(args.work_dir)
+    work.mkdir(parents=True, exist_ok=True)
+
+    inner = pipeline.build_fold(args.data_dir, "inner", inner_origin,
+                                horizon=args.horizon,
+                                max_rows=args.max_rows)
+    audit = pipeline.build_fold(args.data_dir, "audit", audit_origin,
+                                horizon=args.horizon,
+                                max_rows=args.max_rows)
+    print(f"[probe] inner={inner.origin.date()} "
+          f"({len(inner.xt)} train / {len(inner.xw)} window) "
+          f"audit={audit.origin.date()} ({len(audit.xw)} window)")
+
+    # --- inner selection (labels strictly before the audit window) ----------
+    best_key, best_score, inner_rows = None, -np.inf, []
+    for cfg in CONFIGS:
+        pred = pipeline.fit_predict_window(
+            inner.xt, inner.yt, inner.xw, cfg, seeds=tuple(args.seeds),
+            trees=args.trees, depth=args.depth, device=args.device,
+            max_bin=args.max_bin, threads=args.threads)
+        dec = select_threshold_decision(inner.yw, pred["p"], pred["s"],
+                                        pred["l"])
+        values = np.where(pred["p"] >= dec["threshold"],
+                          np.rint(pred["s"]).clip(0, 3).astype(int),
+                          dec["long_value"]).astype(int)
+        met = official_score(inner.yw, values)
+        inner_rows.append(dict(config=config_key(cfg), inner_score=met["score"],
+                               inner_acc=met["segment_accuracy"],
+                               threshold=dec["threshold"],
+                               long_value=dec["long_value"]))
+        print(f"[probe] inner {config_key(cfg):18s} "
+              f"score={met['score']:.2f} acc={met['segment_accuracy']:.4f}")
+        if met["score"] > best_score + 1e-9:
+            best_key, best_score = config_key(cfg), met["score"]
+    best_cfg = next(c for c in CONFIGS if config_key(c) == best_key)
+    best_dec = next(r for r in inner_rows if r["config"] == best_key)
+    print(f"[probe] selected on inner: {best_key} score={best_score:.2f}")
+
+    # --- audit window: one read-only evaluation -----------------------------
+    pred = pipeline.fit_predict_window(
+        audit.xt, audit.yt, audit.xw, best_cfg, seeds=tuple(args.seeds),
+        trees=args.trees, depth=args.depth, device=args.device,
+        max_bin=args.max_bin, threads=args.threads)
+    values = np.where(pred["p"] >= best_dec["threshold"],
+                      np.rint(pred["s"]).clip(0, 3).astype(int),
+                      best_dec["long_value"]).astype(int)
+    met = official_score(audit.yw, values)
+    print(f"[probe] audit(exploratory, read-only) score={met['score']:.2f} "
+          f"acc={met['segment_accuracy']:.4f} "
+          f"mae=({met['short_mae']:.2f},{met['long_mae']:.2f})")
+    report = dict(
+        exploratory=True,
+        note="audit labels were used for model development in earlier rounds; "
+             "this probe selects only on the inner window but the audit score "
+             "is not a clean independent estimate",
+        inner_origin=str(inner.origin.date()),
+        audit_origin=str(audit.origin.date()),
+        selection=dict(config=best_key, threshold=best_dec["threshold"],
+                       long_value=best_dec["long_value"],
+                       inner_score=best_score),
+        inner_candidates=inner_rows,
+        audit=dict(score=met["score"], segment_accuracy=met["segment_accuracy"],
+                   short_mae=met["short_mae"], long_mae=met["long_mae"]),
+    )
+    out = Path(args.out) if args.out else work / "probe.json"
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False,
+                              default=float), encoding="utf8")
+    print("[probe] wrote", out)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", default="./data")
+    ap.add_argument("--work-dir", default="./runs_v3_probe")
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--audit-origin", default=None)
+    ap.add_argument("--inner-origin", default=None)
     ap.add_argument("--horizon", type=int, default=92)
-    ap.add_argument("--max-rows", type=int, default=70000)
+    ap.add_argument("--seeds", nargs="+", type=int, default=[42, 52, 62])
     ap.add_argument("--trees", type=int, default=400)
+    ap.add_argument("--depth", type=int, default=5)
+    ap.add_argument("--max-bin", type=int, default=256)
     ap.add_argument("--threads", type=int, default=8)
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--alphas", nargs="+", type=float,
-                    default=[0.0, 0.3, 1.0])
-    ap.add_argument("--rounds", type=int, default=1,
-                    help="additional self-training rounds after round 1")
-    ap.add_argument("--thr", type=float, default=0.40)
-    ap.add_argument("--long", type=int, default=4)
+    ap.add_argument("--max-rows", type=int, default=70000)
+    ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
-
-    ds = read_dataset(args.data_dir, need_test=False)
-    labels = ds["labels"]
-    end = labels.PROD_DATE.max()
-    signals = build_all_signals(ds)
-    origin = end - np.timedelta64(0, "D")  # audit origin
-    origin = end - __import__("pandas").Timedelta(days=args.horizon)
-    historical = labels[labels.PROD_DATE <= origin].copy()
-    hold = labels[(labels.PROD_DATE > origin) &
-                  (labels.PROD_DATE <= origin + __import__("pandas").Timedelta(days=args.horizon))].copy()
-    qtrain = training_queries(historical, origin, args.horizon, args.max_rows)
-    qval = hold.copy()
-    qval["origin"] = origin
-    raw_train = SignalStore({"inj": ds["inj"][ds["inj"].PROD_DATE <= origin],
-                             "prod": ds["prod"][ds["prod"].PROD_DATE <= origin]})
-    raw_val = SignalStore({"inj": ds["inj"][ds["inj"].PROD_DATE <= origin + __import__("pandas").Timedelta(days=args.horizon)],
-                           "prod": ds["prod"][ds["prod"].PROD_DATE <= origin + __import__("pandas").Timedelta(days=args.horizon)]})
-    norm = raw_train.normalizer(origin)
-    xt = build_features(qtrain, raw_train, norm, horizon=args.horizon,
-                        allow_future=False)
-    btr = feature_matrix(qtrain, signals, historical)
-    xt = __import__("pandas").concat([btr.reset_index(drop=True),
-                                      xt.reset_index(drop=True)], axis=1)
-    ht = attach_history(qtrain, historical)
-    for c in ("hist_last", "hist_mean", "hist_recent_mean",
-              "hist_short_fraction", "hist_recent_short_fraction",
-              "forecast_day"):
-        xt[c] = ht[c].to_numpy()
-    xv = build_features(qval, raw_val, norm, horizon=args.horizon,
-                        allow_future=False)
-    bva = feature_matrix(qval, signals, historical,
-                         feature_names=list(btr.columns))
-    xv = __import__("pandas").concat([bva.reset_index(drop=True),
-                                      xv.reset_index(drop=True)], axis=1)
-    hv = attach_history(qval, historical)
-    for c in ("hist_last", "hist_mean", "hist_recent_mean",
-              "hist_short_fraction", "hist_recent_short_fraction",
-              "forecast_day"):
-        xv[c] = hv[c].to_numpy()
-    y_train = qtrain.OPTIMAL_LAG_DAYS.to_numpy(int)
-    y_val = hold.OPTIMAL_LAG_DAYS.to_numpy(int)
-
-    import xgboost as xgb
-    from v3.scan import fit_xgb_heads as fh
-
-    def fit_predict(x_tr, y_tr, w_tr, x_va):
-        import xgboost as xgb
-        common = dict(n_estimators=args.trees, learning_rate=0.05, max_depth=5,
-                      min_child_weight=10, subsample=0.85, colsample_bytree=0.8,
-                      reg_lambda=8.0, tree_method="hist", device="cuda",
-                      n_jobs=args.threads, random_state=args.seed)
-        cls = (y_tr <= 3).astype(int)
-        clf = xgb.XGBClassifier(objective="binary:logistic", **common)
-        sh = xgb.XGBRegressor(objective="reg:absoluteerror", **common)
-        lo = xgb.XGBRegressor(objective="reg:absoluteerror", **common)
-        clf.fit(np.asarray(x_tr, np.float32), cls, sample_weight=w_tr)
-        m = cls == 1
-        sh.fit(np.asarray(x_tr, np.float32)[m], y_tr[m], sample_weight=w_tr[m])
-        mlo = cls == 0
-        lo.fit(np.asarray(x_tr, np.float32)[mlo], y_tr[mlo],
-               sample_weight=w_tr[mlo])
-        p = clf.predict_proba(np.asarray(x_va, np.float32))[:, 1]
-        s = sh.predict(np.asarray(x_va, np.float32))
-        l = lo.predict(np.asarray(x_va, np.float32))
-        return np.clip(p, 0.001, 0.999), np.clip(s, 0, 3), np.clip(l, 4, 45)
-
-    # round 1
-    w1 = np.ones(len(xt))
-    p, s, l = fit_predict(xt, y_train, w1, xv)
-    m1 = official_score(y_val, threshold_decision(p, s, args.thr, args.long))
-    print(f"round1: audit={m1['score']:.2f} acc={m1['segment_accuracy']:.4f}")
-
-    # pseudo-labels = current decisions (segment + values from heads)
-    pseudo = np.where(p >= args.thr, np.rint(s).clip(0, 3), 4).astype(int)
-    x_all = __import__("pandas").concat([xt, xv], ignore_index=True)
-    y_train_base = y_train
-    for rnd in range(1, max(1, args.rounds) + 1):
-        y_all = np.concatenate([y_train_base, pseudo])
-        best_alpha = None
-        for alpha in args.alphas:
-            w = np.concatenate([np.ones(len(xt)), np.full(len(xv), alpha)])
-            p2, s2, l2 = fit_predict(x_all, y_all, w, xv)
-            m2 = official_score(y_val, threshold_decision(p2, s2, args.thr,
-                                                          args.long))
-            print(f"round{rnd+1} alpha={alpha}: audit={m2['score']:.2f} "
-                  f"acc={m2['segment_accuracy']:.4f} "
-                  f"mae=({m2['short_mae']:.2f},{m2['long_mae']:.2f})",
-                  flush=True)
-            if best_alpha is None or m2["score"] > best_alpha[0]:
-                best_alpha = (m2["score"], alpha, p2, s2)
-        # next round's pseudo labels come from the chosen alpha's decisions
-        alpha = best_alpha[1]
-        p, s = best_alpha[2], best_alpha[3]
-        pseudo = np.where(p >= args.thr, np.rint(s).clip(0, 3), 4).astype(int)
+    run(args)
 
 
 if __name__ == "__main__":

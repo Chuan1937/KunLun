@@ -154,7 +154,7 @@ def fit_multiclass(x, y, *, trees, threads, seed):
 
 
 def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda", depth=5,
-                  sample_weight=None):
+                  sample_weight=None, max_bin=None):
     """Same three heads as the V2 protocol, trained on GPU with XGBoost."""
     import xgboost as xgb
     x = np.asarray(x, dtype=np.float32)
@@ -164,6 +164,8 @@ def fit_xgb_heads(x, y, *, trees, threads, seed, device="cuda", depth=5,
                   min_child_weight=10, subsample=0.85, colsample_bytree=0.8,
                   reg_lambda=8.0, tree_method="hist", device=device,
                   n_jobs=threads, random_state=int(seed))
+    if max_bin is not None:
+        common["max_bin"] = int(max_bin)
     clf = xgb.XGBClassifier(objective="binary:logistic", **common)
     sh = xgb.XGBRegressor(objective="reg:absoluteerror", **common)
     lo = xgb.XGBRegressor(objective="reg:absoluteerror", **common)

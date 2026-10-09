@@ -8,6 +8,7 @@ models/
 runs/
 runs_v3_agent/
 runs_v3_*
+.venv/
 experiments/cache/
 __pycache__/
 .pytest_cache/
