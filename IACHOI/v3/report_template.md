@@ -57,15 +57,17 @@
 
 ## 3. 深度学习与基础模型（诚实状态）
 
+本轮按升级规则尝试了小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + bf16 AMP + 梯度累积 2，单模型顺序训练）：
+
+{{DL_TABLE}}
+
 | 项 | 状态 | 说明 |
 |----|------|------|
-| Dual-Stream Transformer（E4） | 已运行（历史轮） | 因果/双向均低于 GBDT；见 §5 历史 |
+| Dual-Stream Transformer（E4） | 历史轮已运行 | 因果/双向均低于 GBDT；见 §5 |
 | MOMENT 冻结表征 | 已运行（历史轮，负结果） | 无增益 |
 | Chronos 零样本特征 | 已运行（历史轮，负结果） | 分段 AUC≈0.52 |
 | Time-MoE-50M | 仅冒烟（历史轮） | 未做下游分类；本轮未投入 |
-| PatchTST / iTransformer | 本轮未运行 | 按执行优先级，先完成验证可靠性 + GBDT 改进 + 状态转移；在 8GB 共享 GPU 与状态转移无显著收益前不投入小 Transformer。此项为未完成项，非负结果。 |
-
-本轮未加载任何基础模型权重，显存预算全部用于 XGBoost/状态模型；如后续运行，将按 8GB 约束采用 batch 16/32、AMP、梯度累积、顺序运行与检查点。
+| PatchTST / iTransformer（独立实现） | 本轮以 repo 内 patch 化双流模型代替；如上方表格所示 | 8GB 下小 batch/AMP/累积/顺序运行 |
 
 ## 4. 最终提交件（由 model_meta.json 自动生成说明）
 

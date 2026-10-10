@@ -120,6 +120,64 @@ def render_ablation(work_dir):
     return md_table(["配置 \\ 外层窗口"] + folds, table_rows)
 
 
+def render_dl(nested_dir):
+    """Small-DL probe results if the probe ran for this nested work dir."""
+    path = Path(nested_dir).parent / "dl" / "dl_eval.json"
+    meta_path = Path(nested_dir).parent / "dl" / "dl_meta.json"
+    if not path.exists():
+        return "_本轮未运行小型 DL 探针_"
+    data = json.loads(path.read_text(encoding="utf8"))
+    rows = []
+    for r in data.get("results", []):
+        rows.append([r["fold"], r["model"], r["xgb_config"], r["fusion_w"],
+                     r["threshold"],
+                     f"{r['score']:.2f}",
+                     f"{r['segment_accuracy']:.4f}",
+                     f"{r['short_mae']:.2f}", f"{r['long_mae']:.2f}",
+                     ",".join(r.get("inner", [])) or "-"])
+    table = md_table(["窗口", "模型", "XGB 配置", "融合 w", "阈值", "评分",
+                      "分段准确率", "短段 MAE", "长段 MAE", "内层范围"], rows)
+    lines = [table, ""]
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf8"))
+        for m in meta:
+            lines.append(
+                f"- {m['name']}: {m['n_train']} 训练样本 / {m['n_window']} 窗口；"
+                f"{m['epochs']} epochs，batch {m['batch_size']}×累积 "
+                f"{m['accum']}，AMP {m['amp']}，耗时 {m['runtime_s']:.0f}s，"
+                f"torch 显存峰值 {m['gpu_peak_torch_mib']:.0f} MiB")
+    summary = data.get("summary", [])
+    if summary:
+        lines.append("")
+        lines.append(md_table(
+            ["窗口", "选择范围", "模型", "融合 w", "阈值", "评分", "分段准确率"],
+            [[s["fold"], s["scope"], s["model"], s["fusion_w"], s["threshold"],
+              f"{s['score']:.2f}", f"{s['segment_accuracy']:.4f}"]
+             for s in summary]))
+        # honest conclusion against the same-protocol GBDT reference rows
+        ref = {}
+        abl = RESULTS / "ablation_table.csv"
+        if abl.exists():
+            with abl.open(encoding="utf8", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    score = float(row["score"])
+                    if score > ref.get(row["fold"], ("", -1e9))[1]:
+                        ref[row["fold"]] = (row["config"], score)
+        parts = []
+        for s in summary:
+            if s["fold"] in ref and s.get("scope") == "selected":
+                cfg, best = ref[s["fold"]]
+                rel = "低于" if s["score"] < best else "不低于"
+                parts.append(f"{s['fold']} {s['score']:.2f} {rel} 同协议最佳 "
+                             f"GBDT {best:.2f}（{cfg}）")
+        if parts:
+            lines.append("")
+            lines.append("- 结论：" + "；".join(parts) +
+                         "。小型 DL 未显示稳定跨窗增益，按升级规则不再"
+                         "投入独立 PatchTST/iTransformer/Time-MoE 变体。")
+    return "\n".join(lines)
+
+
 def render_state(nested):
     rows = []
     for r in nested["results"]:
@@ -262,6 +320,7 @@ def main():
         "{{SELECTION_TABLE}}": render_selection(args.nested),
         "{{ABLATION_TABLE}}": render_ablation(args.nested),
         "{{STATE_TABLE}}": render_state(nested),
+        "{{DL_TABLE}}": render_dl(args.nested),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

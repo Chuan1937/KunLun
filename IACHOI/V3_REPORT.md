@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-10 00:25:23｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-10 08:58:52｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -86,15 +86,54 @@
 
 ## 3. 深度学习与基础模型（诚实状态）
 
+本轮按升级规则尝试了小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + bf16 AMP + 梯度累积 2，单模型顺序训练）：
+
+| 窗口 | 模型 | XGB 配置 | 融合 w | 阈值 | 评分 | 分段准确率 | 短段 MAE | 长段 MAE | 内层范围 |
+|---|---|---|---|---|---|---|---|---|---|
+| F1 | dl | a0_r0 | 0.0 | 0.4 | 53.40 | 0.5669 | 1.71 | 26.16 | - |
+| F1 | dl+xgb | a0_r0 | 0.25 | 0.4 | 52.97 | 0.6144 | 2.09 | 25.21 | - |
+| F1 | dl+xgb | a0_r0 | 0.5 | 0.4 | 53.14 | 0.6067 | 2.02 | 25.35 | - |
+| F1 | dl+xgb | a0_r0 | 0.75 | 0.4 | 53.46 | 0.5964 | 1.91 | 25.55 | - |
+| F1 | dl | a0.3_r2_p0.4 | 0.0 | 0.4 | 53.40 | 0.5669 | 1.71 | 26.16 | - |
+| F1 | dl+xgb | a0.3_r2_p0.4 | 0.25 | 0.4 | 52.87 | 0.6145 | 2.11 | 25.18 | - |
+| F1 | dl+xgb | a0.3_r2_p0.4 | 0.5 | 0.4 | 53.13 | 0.6154 | 2.08 | 25.21 | - |
+| F1 | dl+xgb | a0.3_r2_p0.4 | 0.75 | 0.4 | 53.92 | 0.6059 | 1.93 | 25.45 | - |
+| F2 | dl | a0_r0 | 0.0 | 0.25 | 57.10 | 0.6010 | 1.54 | 25.45 | F1 |
+| F2 | dl+xgb | a0_r0 | 0.25 | 0.2 | 63.31 | 0.6396 | 1.09 | 26.14 | F1 |
+| F2 | dl+xgb | a0_r0 | 0.5 | 0.35 | 61.60 | 0.6523 | 1.38 | 25.52 | F1 |
+| F2 | dl+xgb | a0_r0 | 0.75 | 0.4 | 57.20 | 0.6127 | 1.61 | 25.39 | F1 |
+| F2 | dl | a0.3_r2_p0.4 | 0.0 | 0.15 | 57.68 | 0.6015 | 1.48 | 25.56 | F1 |
+| F2 | dl+xgb | a0.3_r2_p0.4 | 0.25 | 0.15 | 63.51 | 0.6383 | 1.06 | 26.16 | F1 |
+| F2 | dl+xgb | a0.3_r2_p0.4 | 0.5 | 0.25 | 63.68 | 0.6635 | 1.22 | 25.61 | F1 |
+| F2 | dl+xgb | a0.3_r2_p0.4 | 0.75 | 0.4 | 57.74 | 0.6155 | 1.57 | 25.42 | F1 |
+| F3 | dl | a0_r0 | 0.0 | 0.3 | 51.26 | 0.4942 | 1.48 | 25.47 | F1,F2 |
+| F3 | dl+xgb | a0_r0 | 0.25 | 0.35 | 58.29 | 0.5817 | 1.29 | 25.18 | F1,F2 |
+| F3 | dl+xgb | a0_r0 | 0.5 | 0.25 | 55.08 | 0.5135 | 1.18 | 25.67 | F1,F2 |
+| F3 | dl+xgb | a0_r0 | 0.75 | 0.4 | 53.14 | 0.5142 | 1.41 | 25.32 | F1,F2 |
+| F3 | dl | a0.3_r2_p0.4 | 0.0 | 0.3 | 51.26 | 0.4942 | 1.48 | 25.47 | F1,F2 |
+| F3 | dl+xgb | a0.3_r2_p0.4 | 0.25 | 0.25 | 56.62 | 0.5387 | 1.18 | 25.61 | F1,F2 |
+| F3 | dl+xgb | a0.3_r2_p0.4 | 0.5 | 0.25 | 55.32 | 0.5164 | 1.17 | 25.71 | F1,F2 |
+| F3 | dl+xgb | a0.3_r2_p0.4 | 0.75 | 0.4 | 53.23 | 0.5149 | 1.40 | 25.34 | F1,F2 |
+
+- F1: 755 训练样本 / 15545 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 21s，torch 显存峰值 138 MiB
+- F2: 62255 训练样本 / 10565 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 1002s，torch 显存峰值 513 MiB
+- F3: 70000 训练样本 / 9245 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 1118s，torch 显存峰值 557 MiB
+
+| 窗口 | 选择范围 | 模型 | 融合 w | 阈值 | 评分 | 分段准确率 |
+|---|---|---|---|---|---|---|
+| F1 | unselected_default | dl | 0.0 | 0.4 | 53.40 | 0.5669 |
+| F2 | selected | dl+xgb | 0.25 | 0.2 | 63.31 | 0.6396 |
+| F3 | selected | dl+xgb | 0.5 | 0.25 | 55.32 | 0.5164 |
+
+- 结论：F2 63.31 低于 同协议最佳 GBDT 65.38（a0.1_r2_p0.4）；F3 55.32 低于 同协议最佳 GBDT 59.56（a0.3_r2_p0.4）。小型 DL 未显示稳定跨窗增益，按升级规则不再投入独立 PatchTST/iTransformer/Time-MoE 变体。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
-| Dual-Stream Transformer（E4） | 已运行（历史轮） | 因果/双向均低于 GBDT；见 §5 历史 |
+| Dual-Stream Transformer（E4） | 历史轮已运行 | 因果/双向均低于 GBDT；见 §5 |
 | MOMENT 冻结表征 | 已运行（历史轮，负结果） | 无增益 |
 | Chronos 零样本特征 | 已运行（历史轮，负结果） | 分段 AUC≈0.52 |
 | Time-MoE-50M | 仅冒烟（历史轮） | 未做下游分类；本轮未投入 |
-| PatchTST / iTransformer | 本轮未运行 | 按执行优先级，先完成验证可靠性 + GBDT 改进 + 状态转移；在 8GB 共享 GPU 与状态转移无显著收益前不投入小 Transformer。此项为未完成项，非负结果。 |
-
-本轮未加载任何基础模型权重，显存预算全部用于 XGBoost/状态模型；如后续运行，将按 8GB 约束采用 batch 16/32、AMP、梯度累积、顺序运行与检查点。
+| PatchTST / iTransformer（独立实现） | 本轮以 repo 内 patch 化双流模型代替；如上方表格所示 | 8GB 下小 batch/AMP/累积/顺序运行 |
 
 ## 4. 最终提交件（由 model_meta.json 自动生成说明）
 
@@ -137,6 +176,9 @@
 | R5-graph2-features | audit92 | 58.44 | negative | neutral/negative; rejected |
 | R5-recency-halflife120 | audit92 | 58.7 | negative | worse on second window |
 | R3-hysteresis | audit92 | 59.07 | negative | degenerate to symmetric threshold |
+| dl-F1 | F1 | 53.3965 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| dl-F2 | F2 | 63.3102 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| dl-F3 | F3 | 55.3191 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 
