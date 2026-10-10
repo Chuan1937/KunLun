@@ -120,61 +120,120 @@ def render_ablation(work_dir):
     return md_table(["配置 \\ 外层窗口"] + folds, table_rows)
 
 
+def _md_rows_summary(summary):
+    return [[s["fold"], s["scope"], s["model"], s["fusion_w"], s["threshold"],
+             f"{s['score']:.2f}", f"{s['segment_accuracy']:.4f}"]
+            for s in summary]
+
+
+def _dl_table(path, meta_path):
+    data = json.loads(path.read_text(encoding="utf8"))
+    rows = []
+    for r in data.get("results", []):
+        rows.append([r["fold"], r["model"], r["xgb_config"], r["fusion_w"],
+                     r["threshold"], f"{r['score']:.2f}",
+                     f"{r['segment_accuracy']:.4f}",
+                     f"{r['short_mae']:.2f}", f"{r['long_mae']:.2f}",
+                     ",".join(r.get("inner", [])) or "-"])
+    lines = [md_table(["窗口", "模型", "XGB 配置", "融合 w", "阈值", "评分",
+                       "分段准确率", "短段 MAE", "长段 MAE", "内层范围"], rows),
+             ""]
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf8"))
+        for m in meta:
+            arch = m.get("arch", "dualstream")
+            lines.append(
+                f"- {m['name']}（{arch}）: {m['n_train']} 训练样本 / "
+                f"{m['n_window']} 窗口；{m['epochs']} epochs，batch "
+                f"{m['batch_size']}×累积 {m['accum']}，AMP {m['amp']}，"
+                f"耗时 {m['runtime_s']:.0f}s，torch 显存峰值 "
+                f"{m['gpu_peak_torch_mib']:.0f} MiB")
+    if data.get("summary"):
+        lines.append("")
+        lines.append(md_table(
+            ["窗口", "选择范围", "模型", "融合 w", "阈值", "评分", "分段准确率"],
+            _md_rows_summary(data["summary"])))
+    return lines
+
+
 def render_dl(nested_dir):
     """Small-DL probe results if the probe ran for this nested work dir."""
     path = Path(nested_dir).parent / "dl" / "dl_eval.json"
     meta_path = Path(nested_dir).parent / "dl" / "dl_meta.json"
     if not path.exists():
         return "_本轮未运行小型 DL 探针_"
+    lines = _dl_table(path, meta_path)
     data = json.loads(path.read_text(encoding="utf8"))
-    rows = []
-    for r in data.get("results", []):
-        rows.append([r["fold"], r["model"], r["xgb_config"], r["fusion_w"],
-                     r["threshold"],
-                     f"{r['score']:.2f}",
-                     f"{r['segment_accuracy']:.4f}",
-                     f"{r['short_mae']:.2f}", f"{r['long_mae']:.2f}",
-                     ",".join(r.get("inner", [])) or "-"])
-    table = md_table(["窗口", "模型", "XGB 配置", "融合 w", "阈值", "评分",
-                      "分段准确率", "短段 MAE", "长段 MAE", "内层范围"], rows)
-    lines = [table, ""]
-    if meta_path.exists():
-        meta = json.loads(meta_path.read_text(encoding="utf8"))
-        for m in meta:
-            lines.append(
-                f"- {m['name']}: {m['n_train']} 训练样本 / {m['n_window']} 窗口；"
-                f"{m['epochs']} epochs，batch {m['batch_size']}×累积 "
-                f"{m['accum']}，AMP {m['amp']}，耗时 {m['runtime_s']:.0f}s，"
-                f"torch 显存峰值 {m['gpu_peak_torch_mib']:.0f} MiB")
+    # honest conclusion against the same-protocol GBDT reference rows
+    ref = {}
+    abl = RESULTS / "ablation_table.csv"
+    if abl.exists():
+        with abl.open(encoding="utf8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                score = float(row["score"])
+                if score > ref.get(row["fold"], ("", -1e9))[1]:
+                    ref[row["fold"]] = (row["config"], score)
     summary = data.get("summary", [])
-    if summary:
+    parts = []
+    for s in summary:
+        if s["fold"] in ref and s.get("scope") == "selected":
+            cfg, best = ref[s["fold"]]
+            rel = "低于" if s["score"] < best else "不低于"
+            parts.append(f"{s['fold']} {s['score']:.2f} {rel} 同协议最佳 "
+                         f"GBDT {best:.2f}（{cfg}）")
+    if parts:
+        lines.append("")
+        lines.append("- 结论：" + "；".join(parts))
+    tm_path = Path(nested_dir).parent / "timemoe" / "timemoe_eval.json"
+    tm_meta_path = Path(nested_dir).parent / "timemoe" / "timemoe_ckpt_meta.json"
+    if tm_path.exists():
+        tm = json.loads(tm_path.read_text(encoding="utf8"))
+        lines.append("")
+        lines.append("### Time-MoE-50M 冻结特征（联合候选选择，同协议）")
         lines.append("")
         lines.append(md_table(
-            ["窗口", "选择范围", "模型", "融合 w", "阈值", "评分", "分段准确率"],
-            [[s["fold"], s["scope"], s["model"], s["fusion_w"], s["threshold"],
-              f"{s['score']:.2f}", f"{s['segment_accuracy']:.4f}"]
-             for s in summary]))
-        # honest conclusion against the same-protocol GBDT reference rows
-        ref = {}
-        abl = RESULTS / "ablation_table.csv"
-        if abl.exists():
-            with abl.open(encoding="utf8", newline="") as fh:
-                for row in csv.DictReader(fh):
-                    score = float(row["score"])
-                    if score > ref.get(row["fold"], ("", -1e9))[1]:
-                        ref[row["fold"]] = (row["config"], score)
-        parts = []
-        for s in summary:
-            if s["fold"] in ref and s.get("scope") == "selected":
+            ["窗口", "选择范围", "选中候选", "阈值", "评分", "分段准确率"],
+            [[s["fold"], s.get("scope", "selected"), s["candidate"],
+              s["threshold"], f"{s['score']:.2f}",
+              f"{s['segment_accuracy']:.4f}"]
+             for s in tm.get("summary", [])]))
+        if tm_meta_path.exists():
+            tmeta = json.loads(tm_meta_path.read_text(encoding="utf8"))
+            for m in tmeta:
+                lines.append(
+                    f"- {m['name']}: PCA {m['pca']} 维（解释率 "
+                    f"{m['explained']:.3f}），{m['n_train']} 训练 / "
+                    f"{m['n_window']} 窗口；头部训练耗时 "
+                    f"{m['runtime_s']:.0f}s")
+        cands = sorted({r["candidate"] for r in tm.get("rows", [])})
+        lines.append(f"- 候选集合：{', '.join(cands)}")
+        tm_parts = []
+        for s in tm.get("summary", []):
+            if s.get("scope") == "selected" and s["fold"] in ref:
                 cfg, best = ref[s["fold"]]
                 rel = "低于" if s["score"] < best else "不低于"
-                parts.append(f"{s['fold']} {s['score']:.2f} {rel} 同协议最佳 "
-                             f"GBDT {best:.2f}（{cfg}）")
-        if parts:
-            lines.append("")
-            lines.append("- 结论：" + "；".join(parts) +
-                         "。小型 DL 未显示稳定跨窗增益，按升级规则不再"
-                         "投入独立 PatchTST/iTransformer/Time-MoE 变体。")
+                tm_parts.append(f"{s['fold']} 选中 {s['candidate']} "
+                                f"{s['score']:.2f} {rel} 同协议最佳 GBDT "
+                                f"{best:.2f}（{cfg}）")
+        if tm_parts:
+            lines.append("- 结论（Time-MoE）：" + "；".join(tm_parts) + "。")
+        post = []
+        for fold in ("F2", "F3"):
+            cand_rows = [r for r in tm.get("rows", [])
+                         if r["fold"] == fold and "tm" in r["candidate"]
+                         and r.get("inner")]
+            if cand_rows:
+                best = max(cand_rows, key=lambda r: r["score"])
+                post.append(f"{fold} {best['candidate']} {best['score']:.2f}")
+        if post:
+            lines.append("- 事后参考（不参与选择）：" + "；".join(post) + "。")
+    it_path = Path(nested_dir).parent / "dl_itrans" / "dl_eval.json"
+    it_meta = Path(nested_dir).parent / "dl_itrans" / "dl_meta.json"
+    if it_path.exists():
+        lines.append("")
+        lines.append("### 独立 iTransformer 变体（variate-as-token，同 8GB 约束）")
+        lines.append("")
+        lines += _dl_table(it_path, it_meta)
     return "\n".join(lines)
 
 

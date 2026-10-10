@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-10 08:58:52｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-10 22:02:36｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -86,7 +86,11 @@
 
 ## 3. 深度学习与基础模型（诚实状态）
 
-本轮按升级规则尝试了小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + bf16 AMP + 梯度累积 2，单模型顺序训练）：
+本轮按升级规则系统尝试了三类 DL 路线，全部在 8GB 显存约束下顺序运行（小 batch + bf16 AMP + 梯度累积），并全部纳入同一嵌套滚动协议（内层选参、外层只读一次）：
+
+1. 小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + 累积 2）；
+2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；
+3. 独立实现的 iTransformer 变体（`v3.itransformer`，variate-as-token，无时间 patch，其余训练协议相同）。
 
 | 窗口 | 模型 | XGB 配置 | 融合 w | 阈值 | 评分 | 分段准确率 | 短段 MAE | 长段 MAE | 内层范围 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -115,9 +119,9 @@
 | F3 | dl+xgb | a0.3_r2_p0.4 | 0.5 | 0.25 | 55.32 | 0.5164 | 1.17 | 25.71 | F1,F2 |
 | F3 | dl+xgb | a0.3_r2_p0.4 | 0.75 | 0.4 | 53.23 | 0.5149 | 1.40 | 25.34 | F1,F2 |
 
-- F1: 755 训练样本 / 15545 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 21s，torch 显存峰值 138 MiB
-- F2: 62255 训练样本 / 10565 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 1002s，torch 显存峰值 513 MiB
-- F3: 70000 训练样本 / 9245 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 1118s，torch 显存峰值 557 MiB
+- F1（dualstream）: 755 训练样本 / 15545 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 21s，torch 显存峰值 138 MiB
+- F2（dualstream）: 62255 训练样本 / 10565 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 1002s，torch 显存峰值 513 MiB
+- F3（dualstream）: 70000 训练样本 / 9245 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 1118s，torch 显存峰值 557 MiB
 
 | 窗口 | 选择范围 | 模型 | 融合 w | 阈值 | 评分 | 分段准确率 |
 |---|---|---|---|---|---|---|
@@ -125,15 +129,67 @@
 | F2 | selected | dl+xgb | 0.25 | 0.2 | 63.31 | 0.6396 |
 | F3 | selected | dl+xgb | 0.5 | 0.25 | 55.32 | 0.5164 |
 
-- 结论：F2 63.31 低于 同协议最佳 GBDT 65.38（a0.1_r2_p0.4）；F3 55.32 低于 同协议最佳 GBDT 59.56（a0.3_r2_p0.4）。小型 DL 未显示稳定跨窗增益，按升级规则不再投入独立 PatchTST/iTransformer/Time-MoE 变体。
+- 结论：F2 63.31 低于 同协议最佳 GBDT 65.38（a0.1_r2_p0.4）；F3 55.32 低于 同协议最佳 GBDT 59.56（a0.3_r2_p0.4）
+
+### Time-MoE-50M 冻结特征（联合候选选择，同协议）
+
+| 窗口 | 选择范围 | 选中候选 | 阈值 | 评分 | 分段准确率 |
+|---|---|---|---|---|---|
+| F1 | no_inner_default | gbdt-a0_r0 | 0.4 | 52.67 | 0.6162 |
+| F2 | selected | tm-v2-xgb | 0.35 | 65.59 | 0.6972 |
+| F3 | selected | tm-v2-xgb | 0.35 | 58.61 | 0.6045 |
+- F3: PCA 256 维（解释率 0.959），70000 训练 / 9245 窗口；头部训练耗时 157s
+- 候选集合：dualstream, gbdt-a0.3_r2_p0.4, gbdt-a0.3_r2_p0.4+dualstream@0.25, gbdt-a0.3_r2_p0.4+dualstream@0.5, gbdt-a0.3_r2_p0.4+itransformer@0.25, gbdt-a0.3_r2_p0.4+itransformer@0.5, gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.25, gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.5, gbdt-a0.3_r2_p0.4+tm-xgb@0.25, gbdt-a0.3_r2_p0.4+tm-xgb@0.5, gbdt-a0_r0, gbdt-a0_r0+dualstream@0.25, gbdt-a0_r0+dualstream@0.5, gbdt-a0_r0+itransformer@0.25, gbdt-a0_r0+itransformer@0.5, gbdt-a0_r0+tm-v2-xgb@0.25, gbdt-a0_r0+tm-v2-xgb@0.5, gbdt-a0_r0+tm-xgb@0.25, gbdt-a0_r0+tm-xgb@0.5, itransformer, tm-lr, tm-v2-xgb, tm-xgb
+- 结论（Time-MoE）：F2 选中 tm-v2-xgb 65.59 不低于 同协议最佳 GBDT 65.38（a0.1_r2_p0.4）；F3 选中 tm-v2-xgb 58.61 低于 同协议最佳 GBDT 59.56（a0.3_r2_p0.4）。
+- 事后参考（不参与选择）：F2 tm-v2-xgb 65.59；F3 gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.25 59.72。
+
+### 独立 iTransformer 变体（variate-as-token，同 8GB 约束）
+
+| 窗口 | 模型 | XGB 配置 | 融合 w | 阈值 | 评分 | 分段准确率 | 短段 MAE | 长段 MAE | 内层范围 |
+|---|---|---|---|---|---|---|---|---|---|
+| F1 | dl | a0_r0 | 0.0 | 0.4 | 51.76 | 0.5213 | 1.58 | 26.58 | - |
+| F1 | dl+xgb | a0_r0 | 0.25 | 0.4 | 52.97 | 0.6170 | 2.11 | 25.17 | - |
+| F1 | dl+xgb | a0_r0 | 0.5 | 0.4 | 53.73 | 0.6197 | 2.05 | 25.23 | - |
+| F1 | dl+xgb | a0_r0 | 0.75 | 0.4 | 53.94 | 0.5983 | 1.87 | 25.53 | - |
+| F1 | dl | a0.3_r2_p0.4 | 0.0 | 0.4 | 51.76 | 0.5213 | 1.58 | 26.58 | - |
+| F1 | dl+xgb | a0.3_r2_p0.4 | 0.25 | 0.4 | 52.85 | 0.6143 | 2.11 | 25.18 | - |
+| F1 | dl+xgb | a0.3_r2_p0.4 | 0.5 | 0.4 | 53.06 | 0.6159 | 2.10 | 25.19 | - |
+| F1 | dl+xgb | a0.3_r2_p0.4 | 0.75 | 0.4 | 54.21 | 0.6183 | 1.98 | 25.31 | - |
+| F2 | dl | a0_r0 | 0.0 | 0.25 | 53.61 | 0.5759 | 1.76 | 25.43 | F1 |
+| F2 | dl+xgb | a0_r0 | 0.25 | 0.25 | 63.53 | 0.6514 | 1.15 | 25.96 | F1 |
+| F2 | dl+xgb | a0_r0 | 0.5 | 0.3 | 61.68 | 0.6488 | 1.35 | 25.64 | F1 |
+| F2 | dl+xgb | a0_r0 | 0.75 | 0.4 | 54.72 | 0.5835 | 1.69 | 25.39 | F1 |
+| F2 | dl | a0.3_r2_p0.4 | 0.0 | 0.15 | 54.25 | 0.5779 | 1.70 | 25.53 | F1 |
+| F2 | dl+xgb | a0.3_r2_p0.4 | 0.25 | 0.15 | 63.37 | 0.6356 | 1.06 | 26.19 | F1 |
+| F2 | dl+xgb | a0.3_r2_p0.4 | 0.5 | 0.25 | 63.71 | 0.6560 | 1.16 | 25.88 | F1 |
+| F2 | dl+xgb | a0.3_r2_p0.4 | 0.75 | 0.4 | 55.33 | 0.5874 | 1.65 | 25.41 | F1 |
+| F3 | dl | a0_r0 | 0.0 | 0.3 | 49.90 | 0.5028 | 1.69 | 25.08 | F1,F2 |
+| F3 | dl+xgb | a0_r0 | 0.25 | 0.3 | 56.35 | 0.5497 | 1.28 | 25.36 | F1,F2 |
+| F3 | dl+xgb | a0_r0 | 0.5 | 0.3 | 54.85 | 0.5322 | 1.34 | 25.34 | F1,F2 |
+| F3 | dl+xgb | a0_r0 | 0.75 | 0.15 | 54.41 | 0.5120 | 1.24 | 25.59 | F1,F2 |
+| F3 | dl | a0.3_r2_p0.4 | 0.0 | 0.3 | 49.90 | 0.5028 | 1.69 | 25.08 | F1,F2 |
+| F3 | dl+xgb | a0.3_r2_p0.4 | 0.25 | 0.25 | 55.87 | 0.5368 | 1.25 | 25.55 | F1,F2 |
+| F3 | dl+xgb | a0.3_r2_p0.4 | 0.5 | 0.25 | 55.33 | 0.5270 | 1.24 | 25.57 | F1,F2 |
+| F3 | dl+xgb | a0.3_r2_p0.4 | 0.75 | 0.15 | 54.52 | 0.5102 | 1.22 | 25.70 | F1,F2 |
+
+- F1（itransformer）: 755 训练样本 / 15545 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 20s，torch 显存峰值 134 MiB
+- F2（itransformer）: 62255 训练样本 / 10565 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 298s，torch 显存峰值 510 MiB
+- F3（itransformer）: 70000 训练样本 / 9245 窗口；20 epochs，batch 64×累积 2，AMP torch.bfloat16，耗时 298s，torch 显存峰值 553 MiB
+
+| 窗口 | 选择范围 | 模型 | 融合 w | 阈值 | 评分 | 分段准确率 |
+|---|---|---|---|---|---|---|
+| F1 | unselected_default | dl | 0.0 | 0.4 | 51.76 | 0.5213 |
+| F2 | selected | dl+xgb | 0.5 | 0.3 | 61.68 | 0.6488 |
+| F3 | selected | dl+xgb | 0.5 | 0.25 | 55.33 | 0.5270 |
 
 | 项 | 状态 | 说明 |
 |----|------|------|
-| Dual-Stream Transformer（E4） | 历史轮已运行 | 因果/双向均低于 GBDT；见 §5 |
+| Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
+| Time-MoE-50M 冻结特征 | 本轮已实测 | 逐通道隐藏态均值池化 → PCA-256 → XGB 头/线性探针；见上方 Time-MoE 小节 |
+| 独立 iTransformer | 本轮已实测 | variate-as-token + 静态 token；见上方 iTransformer 小节 |
 | MOMENT 冻结表征 | 已运行（历史轮，负结果） | 无增益 |
 | Chronos 零样本特征 | 已运行（历史轮，负结果） | 分段 AUC≈0.52 |
-| Time-MoE-50M | 仅冒烟（历史轮） | 未做下游分类；本轮未投入 |
-| PatchTST / iTransformer（独立实现） | 本轮以 repo 内 patch 化双流模型代替；如上方表格所示 | 8GB 下小 batch/AMP/累积/顺序运行 |
+| PatchTST 官方实现 | 以 repo 内 patch 化模型 + iTransformer 覆盖 variant 空间；不引入外部训练目标是本轮范围约定 | 如需官方 PatchTST 训练脚本可后续单独轮次 |
 
 ## 4. 最终提交件（由 model_meta.json 自动生成说明）
 
@@ -179,6 +235,10 @@
 | dl-F1 | F1 | 53.3965 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
 | dl-F2 | F2 | 63.3102 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
 | dl-F3 | F3 | 55.3191 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| itrans-F1 | F1 | 51.763 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| itrans-F2 | F2 | 61.6751 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| itrans-F3 | F3 | 55.3337 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| timemoe-F3 | F3 | 58.6058 | negative | inner-selected outer score 58.61 vs best same-protocol GBDT 59.55550764536046 (a0.3_r2_p0. |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

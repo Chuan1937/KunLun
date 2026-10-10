@@ -78,16 +78,25 @@ def _device_tensors(cache, device):
 
 
 def train_fold(data_dir, name, origin, args, log):
-    from v3.model import DualStreamLagTransformer, multitask_loss
+    from v3.model import multitask_loss
+    if args.arch == "dualstream":
+        from v3.model import DualStreamLagTransformer as Net
+    elif args.arch == "itransformer":
+        from v3.itransformer import ITransformerLite as Net
+    else:
+        raise ValueError(f"unknown arch {args.arch}")
     t0 = time.time()
     seed_everything(args.seed)
     device = torch.device(args.device)
     train_cache, window_cache, window, qtrain = build_fold_caches(
         data_dir, name, origin, horizon=args.horizon, max_rows=args.max_rows)
-    net = DualStreamLagTransformer(
-        dim=args.dim, depth=args.depth, dropout=args.dropout,
-        forward_profile=False, profiles_in_model=True, lookahead=0,
-        regression_heads=True).to(device)
+    if args.arch == "dualstream":
+        net = Net(dim=args.dim, depth=args.depth, dropout=args.dropout,
+                  forward_profile=False, profiles_in_model=True, lookahead=0,
+                  regression_heads=True).to(device)
+    else:
+        net = Net(dim=args.dim, depth=args.depth, dropout=args.dropout,
+                  regression_heads=True).to(device)
     optimizer = torch.optim.AdamW(net.parameters(), lr=args.lr,
                                   weight_decay=0.03)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -142,6 +151,7 @@ def train_fold(data_dir, name, origin, args, log):
                epochs=args.epochs, batch_size=args.batch_size,
                accum=args.accum, dim=args.dim, depth=args.depth,
                amp=str(amp_dtype) if use_amp else "off",
+               arch=args.arch,
                seed=args.seed)
     np.savez_compressed(Path(args.work_dir) / f"dl_{name}.npz",
                         p=p, s=s, l=long_pred, y=out["y"])
@@ -311,6 +321,8 @@ def main():
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--arch", choices=["dualstream", "itransformer"],
+                    default="dualstream")
     ap.add_argument("--amp", action="store_true", default=True)
     ap.add_argument("--no-amp", dest="amp", action="store_false")
     ap.add_argument("--evaluate", action="store_true")

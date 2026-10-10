@@ -93,11 +93,12 @@ def export(work_dir):
     return public
 
 
-def export_dl(work_dir):
-    """Export the small-DL probe results (dl_eval.json) into tracked tables.
+def export_dl(work_dir, out_name="dl_eval.csv", run_label="dl",
+              model_name="small_patch_dualstream_transformer"):
+    """Export a small-DL probe (dl_eval.json) into tracked tables.
 
-    The probe dir is ``<nested work dir>/../dl`` when the nested work dir is
-    ``runs_v3_nested/full``; pass it explicitly if it differs.
+    ``work_dir`` is the DL probe work dir; ``out_name``/``run_label``/
+    ``model_name`` let the same routine export other architectures.
     """
     work = Path(work_dir)
     eval_path = work / "dl_eval.json"
@@ -136,8 +137,8 @@ def export_dl(work_dir):
                       if s["long_mae"] is not None else ""),
             inner=",".join(s.get("inner", [])),
             protocol="candidate assessed with inner-only decisions"))
-    with (RESULTS / "dl_eval.csv").open("w", encoding="utf8",
-                                        newline="") as fh:
+    with (RESULTS / out_name).open("w", encoding="utf8",
+                                   newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
@@ -146,11 +147,11 @@ def export_dl(work_dir):
     for s in data.get("summary", []):
         m = next((x for x in meta if x["name"] == s["fold"]), {})
         append_record(dict(
-            experiment_id=f"dl-{s['fold']}",
+            experiment_id=f"{run_label}-{s['fold']}",
             git_commit=commit, branch=branch,
             date=data.get("date", ""),
-            model=("small_patch_dualstream_transformer"
-                   if s["model"] == "dl" else "dl+xgb_prob_fusion"),
+            model=(model_name if s["model"] == "dl"
+                   else f"{run_label}+xgb_prob_fusion"),
             feature_mode="causal 96d sequences, v2 norm",
             outer_window=s["fold"],
             inner_selection=s["scope"] + "," + ",".join(s.get("inner", [])),
@@ -169,7 +170,91 @@ def export_dl(work_dir):
                                      "F2/F3 alone and in fusion; AMP+accum, "
                                      "single model per GPU, <=0.6GB torch "
                                      "peak; detailed rows in "
-                                     "v3/results/dl_eval.csv"))
+                                     f"v3/results/{out_name}"))
+    return rows
+
+
+def export_timemoe(work_dir):
+    """Export the Time-MoE joint candidate evaluation into tracked tables."""
+    work = Path(work_dir)
+    eval_path = work / "timemoe_eval.json"
+    if not eval_path.exists():
+        raise FileNotFoundError(f"no Time-MoE evaluation at {eval_path}")
+    data = json.loads(eval_path.read_text(encoding="utf8"))
+    meta_path = work / "timemoe_ckpt_meta.json"
+    meta = (json.loads(meta_path.read_text(encoding="utf8"))
+            if meta_path.exists() else [])
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    import csv
+    ref = {}
+    abl = RESULTS / "ablation_table.csv"
+    if abl.exists():
+        with abl.open(encoding="utf8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                score = float(row["score"])
+                if score > ref.get(row["fold"], ("", -1e9))[1]:
+                    ref[row["fold"]] = (row["config"], score)
+    columns = ["fold", "scope", "candidate", "decision_thr", "decision_long",
+               "score", "segment_accuracy", "short_mae", "long_mae", "inner",
+               "gbdt_reference_config", "gbdt_reference_score", "protocol"]
+    rows = []
+    for r in data["rows"]:
+        cfg, best = ref.get(r["fold"], ("", ""))
+        rows.append(dict(
+            fold=r["fold"], scope="outer", candidate=r["candidate"],
+            decision_thr=r["threshold"], decision_long=r["long_value"],
+            score=r["score"], segment_accuracy=r["segment_accuracy"],
+            short_mae=r["short_mae"] if r["short_mae"] is not None else "",
+            long_mae=r["long_mae"] if r["long_mae"] is not None else "",
+            inner=r["inner"], gbdt_reference_config=cfg,
+            gbdt_reference_score=(round(best, 4) if best != "" else ""),
+            protocol="inner-selected decision; outer labels read once"))
+    for s in data["summary"]:
+        cfg, best = ref.get(s["fold"], ("", ""))
+        rows.append(dict(
+            fold=s["fold"], scope=s["scope"], candidate=s["candidate"],
+            decision_thr=s["threshold"], decision_long=s["long_value"],
+            score=s["score"], segment_accuracy=s["segment_accuracy"],
+            short_mae=s["short_mae"] if s["short_mae"] is not None else "",
+            long_mae=s["long_mae"] if s["long_mae"] is not None else "",
+            inner=s["inner"], gbdt_reference_config=cfg,
+            gbdt_reference_score=(round(best, 4) if best != "" else ""),
+            protocol="candidates ranked by leave-one-inner-out mean; "
+                     "outer scored once"))
+    with (RESULTS / "timemoe_eval.csv").open("w", encoding="utf8",
+                                             newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+    commit, branch = _git_commit()
+    from v3.experiment_registry import append_record
+    for s in data["summary"]:
+        if s["scope"] != "selected":
+            continue
+        cfg, best = ref.get(s["fold"], ("", None))
+        gain = None if best in (None, "") else s["score"] - best
+        m = next((x for x in meta if x["name"] == s["fold"]), {})
+        append_record(dict(
+            experiment_id=f"timemoe-{s['fold']}",
+            git_commit=commit, branch=branch,
+            date=data.get("date", ""),
+            model=f"timemoe_frozen_features->{s['candidate']}",
+            feature_mode="TimeMoE-50M hidden states + PCA256 (+v2 tabular)",
+            outer_window=s["fold"],
+            inner_selection="selected," + s["inner"],
+            horizon=92, seeds="42,52,62",
+            train_rows=str(m.get("n_train", "")),
+            config="a0_r0", fusion_w="", state_variant="",
+            score=s["score"], segment_accuracy=s["segment_accuracy"],
+            short_mae=s["short_mae"] if s["short_mae"] is not None else "",
+            long_mae=s["long_mae"] if s["long_mae"] is not None else "",
+            persistence_score="",
+            gpu_peak_mib=m.get("gpu_peak_torch_mib", ""),
+            runtime_s=m.get("runtime_s", ""),
+            status=("ok" if gain is not None and gain > 0 else "negative"),
+            notes=f"inner-selected outer score {s['score']:.2f} vs best "
+                  f"same-protocol GBDT {best if best else 'n/a'} "
+                  f"({cfg}); detailed rows in v3/results/timemoe_eval.csv"))
     return rows
 
 
@@ -179,9 +264,21 @@ def main():
     ap.add_argument("--dl-only", action="store_true",
                     help="export only the DL probe results "
                          "(work-dir points at the DL probe dir)")
+    ap.add_argument("--timemoe-only", action="store_true",
+                    help="export only the Time-MoE joint evaluation "
+                         "(work-dir points at the Time-MoE probe dir)")
+    ap.add_argument("--out-name", default="dl_eval.csv")
+    ap.add_argument("--run-label", default="dl")
+    ap.add_argument("--model-name",
+                    default="small_patch_dualstream_transformer")
     args = ap.parse_args()
+    if args.timemoe_only:
+        rows = export_timemoe(args.work_dir)
+        print(json.dumps({"timemoe_rows": len(rows)}, indent=2))
+        return
     if args.dl_only:
-        rows = export_dl(args.work_dir)
+        rows = export_dl(args.work_dir, args.out_name, args.run_label,
+                         args.model_name)
         print(json.dumps({"dl_rows": len(rows)}, indent=2))
         return
     public = export(args.work_dir)
