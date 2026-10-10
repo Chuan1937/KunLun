@@ -206,27 +206,40 @@ def render_dl(nested_dir):
                     f"{m['n_window']} 窗口；头部训练耗时 "
                     f"{m['runtime_s']:.0f}s")
         cands = sorted({r["candidate"] for r in tm.get("rows", [])})
-        lines.append(f"- 候选集合：{', '.join(cands)}")
+        lines.append(f"- 候选集合（{len(cands)} 个）："
+                     f"{', '.join(cands[:8])}{' …' if len(cands) > 8 else ''}")
         tm_parts = []
         for s in tm.get("summary", []):
             if s.get("scope") == "selected" and s["fold"] in ref:
                 cfg, best = ref[s["fold"]]
                 rel = "低于" if s["score"] < best else "不低于"
-                tm_parts.append(f"{s['fold']} 选中 {s['candidate']} "
+                tm_parts.append(f"{s['fold']} 内层选中 {s['candidate']} "
                                 f"{s['score']:.2f} {rel} 同协议最佳 GBDT "
                                 f"{best:.2f}（{cfg}）")
         if tm_parts:
-            lines.append("- 结论（Time-MoE）：" + "；".join(tm_parts) + "。")
+            lines.append("- 结论（Time-MoE，协议口径）："
+                         + "；".join(tm_parts) + "。")
         post = []
         for fold in ("F2", "F3"):
             cand_rows = [r for r in tm.get("rows", [])
                          if r["fold"] == fold and "tm" in r["candidate"]
                          and r.get("inner")]
             if cand_rows:
-                best = max(cand_rows, key=lambda r: r["score"])
-                post.append(f"{fold} {best['candidate']} {best['score']:.2f}")
+                best_row = max(cand_rows, key=lambda r: r["score"])
+                sel = next((s for s in tm.get("summary", [])
+                            if s.get("fold") == fold
+                            and s.get("scope") == "selected"), None)
+                gap = ("" if sel is None
+                       else f"（内层选中 {sel['candidate']} "
+                            f"{sel['score']:.2f}，差 "
+                            f"{best_row['score'] - sel['score']:+.2f}）")
+                post.append(f"{fold} {best_row['candidate']} "
+                            f"{best_row['score']:.2f}{gap}")
         if post:
-            lines.append("- 事后参考（不参与选择）：" + "；".join(post) + "。")
+            lines.append("- 事后最佳（不参与选择）：" + "；".join(post) + "。")
+            lines.append("- 选择瓶颈：内层窗口仅 1–2 个（F1 只有 755 条训练样本），"
+                         "候选池越大内层选择越不可靠；这是当前分数的主要限制，"
+                         "见 §5。")
     it_path = Path(nested_dir).parent / "dl_itrans" / "dl_eval.json"
     it_meta = Path(nested_dir).parent / "dl_itrans" / "dl_meta.json"
     if it_path.exists():

@@ -34,14 +34,17 @@ HIDDEN = 384  # TimeMoE-50M hidden size
 CHANNELS = 18
 
 
-def extract_series(seq, base, device, batch_series=1728, log_context=""):
-    """Per-series z-score -> Time-MoE hidden states -> mean over time.
+def extract_series(seq, base, device, batch_series=1728, log_context="",
+                   pools=("mean",)):
+    """Per-series z-score -> Time-MoE hidden states -> pooled features.
 
-    ``seq`` is (n, 96, 18) float32; returns (n, 18*384) float16.
+    ``seq`` is (n, 96, 18) float32; returns (n, 18*384*len(pools)) float16,
+    pools concatenated in the requested order: mean / last / std over time.
     """
     n = len(seq)
     rows_per_batch = max(1, batch_series // seq.shape[2])
-    out = np.empty((n, seq.shape[2] * HIDDEN), dtype=np.float16)
+    width = seq.shape[2] * HIDDEN * len(pools)
+    out = np.empty((n, width), dtype=np.float16)
     t0 = time.time()
     with torch.inference_mode():
         for k in range(0, n, rows_per_batch):
@@ -55,7 +58,18 @@ def extract_series(seq, base, device, batch_series=1728, log_context=""):
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 hidden = base(x.unsqueeze(-1),
                               use_cache=False).last_hidden_state
-            pooled = (hidden.float().mean(1).reshape(b, c * HIDDEN)
+            h = hidden.float()
+            parts = []
+            for pool in pools:
+                if pool == "mean":
+                    parts.append(h.mean(1))
+                elif pool == "last":
+                    parts.append(h[:, -1])
+                elif pool == "std":
+                    parts.append(h.std(1))
+                else:
+                    raise ValueError(f"unknown pool {pool}")
+            pooled = (torch.cat(parts, dim=1).reshape(b, -1)
                       .to(torch.float16).cpu().numpy())
             out[k:k + b] = pooled
             if k == 0 or (k // rows_per_batch) % 200 == 199:
@@ -90,9 +104,11 @@ def process_fold(data_dir, name, origin, args, log):
     model = model.to(args.device).eval()
     base = model.model
     ftrain = extract_series(train_cache.seq, base, args.device,
-                            args.batch_series, f"{name}/train")
+                            args.batch_series, f"{name}/train",
+                            pools=args.pools)
     fwindow = extract_series(window_cache.seq, base, args.device,
-                             args.batch_series, f"{name}/window")
+                             args.batch_series, f"{name}/window",
+                             pools=args.pools)
     peak = torch.cuda.max_memory_allocated() / 2 ** 20
     del model, base, train_cache, window_cache
     torch.cuda.empty_cache()
@@ -109,7 +125,7 @@ def process_fold(data_dir, name, origin, args, log):
         date=window.PROD_DATE.dt.strftime("%Y-%m-%d").astype(str).to_numpy())
     meta = dict(name=name, origin=str(pd.Timestamp(origin).date()),
                 n_train=int(len(ftrain)), n_window=int(len(fwindow)),
-                feature_dim=int(ftrain.shape[1]),
+                feature_dim=int(ftrain.shape[1]), pools=list(args.pools),
                 model=args.model_dir, amp="bfloat16",
                 batch_series=args.batch_series,
                 runtime_s=round(time.time() - t0, 1),
@@ -133,6 +149,9 @@ def main():
     ap.add_argument("--horizon", type=int, default=92)
     ap.add_argument("--max-rows", type=int, default=70000)
     ap.add_argument("--batch-series", type=int, default=1728)
+    ap.add_argument("--pools", nargs="+", default=["mean"],
+                    choices=["mean", "last", "std"],
+                    help="temporal pooling(s) concatenated per channel")
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
     work = Path(args.work_dir)

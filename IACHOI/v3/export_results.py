@@ -174,7 +174,7 @@ def export_dl(work_dir, out_name="dl_eval.csv", run_label="dl",
     return rows
 
 
-def export_timemoe(work_dir):
+def export_timemoe(work_dir, append_registry=True):
     """Export the Time-MoE joint candidate evaluation into tracked tables."""
     work = Path(work_dir)
     eval_path = work / "timemoe_eval.json"
@@ -226,6 +226,8 @@ def export_timemoe(work_dir):
         writer = csv.DictWriter(fh, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
+    if not append_registry:
+        return rows
     commit, branch = _git_commit()
     from v3.experiment_registry import append_record
     for s in data["summary"]:
@@ -267,13 +269,16 @@ def main():
     ap.add_argument("--timemoe-only", action="store_true",
                     help="export only the Time-MoE joint evaluation "
                          "(work-dir points at the Time-MoE probe dir)")
+    ap.add_argument("--no-registry", action="store_true",
+                    help="skip appending registry rows")
     ap.add_argument("--out-name", default="dl_eval.csv")
     ap.add_argument("--run-label", default="dl")
     ap.add_argument("--model-name",
                     default="small_patch_dualstream_transformer")
     args = ap.parse_args()
     if args.timemoe_only:
-        rows = export_timemoe(args.work_dir)
+        rows = export_timemoe(args.work_dir,
+                              append_registry=not args.no_registry)
         print(json.dumps({"timemoe_rows": len(rows)}, indent=2))
         return
     if args.dl_only:

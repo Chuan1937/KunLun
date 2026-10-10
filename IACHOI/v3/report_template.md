@@ -60,7 +60,7 @@
 本轮按升级规则系统尝试了三类 DL 路线，全部在 8GB 显存约束下顺序运行（小 batch + bf16 AMP + 梯度累积），并全部纳入同一嵌套滚动协议（内层选参、外层只读一次）：
 
 1. 小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + 累积 2）；
-2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；
+2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；二阶实验：自训练头 `tm-v2-st`（α=0.3/r2）与概率/秩空间融合候选；
 3. 独立实现的 iTransformer 变体（`v3.itransformer`，variate-as-token，无时间 patch，其余训练协议相同）。
 
 {{DL_TABLE}}
@@ -68,8 +68,10 @@
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
-| Time-MoE-50M 冻结特征 | 本轮已实测 | 逐通道隐藏态均值池化 → PCA-256 → XGB 头/线性探针；见上方 Time-MoE 小节 |
-| 独立 iTransformer | 本轮已实测 | variate-as-token + 静态 token；见上方 iTransformer 小节 |
+| Time-MoE-50M 冻结特征 | 本轮已实测（弱正向） | 逐通道隐藏态均值池化 → PCA-256 → XGB 头/线性探针；二阶自训练头与秩融合见 Time-MoE 小节 |
+| Time-MoE mean+last 双池化 | 负结果 | F2 外层 63.57 < mean-only 65.59；F1 AUC 0.661→0.650；F3 提取已停止 |
+| 秩空间融合（rank-space） | 已实测（事后最佳） | 分位阈值跨窗更稳；F2 65.60 / F3 60.19 为各窗最好；但内层选择未选中（选择噪声瓶颈） |
+| 独立 iTransformer | 本轮已实测（负结果） | variate-as-token + 静态 token；见上方 iTransformer 小节 |
 | MOMENT 冻结表征 | 已运行（历史轮，负结果） | 无增益 |
 | Chronos 零样本特征 | 已运行（历史轮，负结果） | 分段 AUC≈0.52 |
 | PatchTST 官方实现 | 以 repo 内 patch 化模型 + iTransformer 覆盖 variant 空间；不引入外部训练目标是本轮范围约定 | 如需官方 PatchTST 训练脚本可后续单独轮次 |

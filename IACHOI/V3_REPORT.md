@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-10 22:02:36｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-10 23:02:02｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -89,7 +89,7 @@
 本轮按升级规则系统尝试了三类 DL 路线，全部在 8GB 显存约束下顺序运行（小 batch + bf16 AMP + 梯度累积），并全部纳入同一嵌套滚动协议（内层选参、外层只读一次）：
 
 1. 小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + 累积 2）；
-2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；
+2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；二阶实验：自训练头 `tm-v2-st`（α=0.3/r2）与概率/秩空间融合候选；
 3. 独立实现的 iTransformer 变体（`v3.itransformer`，variate-as-token，无时间 patch，其余训练协议相同）。
 
 | 窗口 | 模型 | XGB 配置 | 融合 w | 阈值 | 评分 | 分段准确率 | 短段 MAE | 长段 MAE | 内层范围 |
@@ -136,12 +136,15 @@
 | 窗口 | 选择范围 | 选中候选 | 阈值 | 评分 | 分段准确率 |
 |---|---|---|---|---|---|
 | F1 | no_inner_default | gbdt-a0_r0 | 0.4 | 52.67 | 0.6162 |
-| F2 | selected | tm-v2-xgb | 0.35 | 65.59 | 0.6972 |
-| F3 | selected | tm-v2-xgb | 0.35 | 58.61 | 0.6045 |
-- F3: PCA 256 维（解释率 0.959），70000 训练 / 9245 窗口；头部训练耗时 157s
-- 候选集合：dualstream, gbdt-a0.3_r2_p0.4, gbdt-a0.3_r2_p0.4+dualstream@0.25, gbdt-a0.3_r2_p0.4+dualstream@0.5, gbdt-a0.3_r2_p0.4+itransformer@0.25, gbdt-a0.3_r2_p0.4+itransformer@0.5, gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.25, gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.5, gbdt-a0.3_r2_p0.4+tm-xgb@0.25, gbdt-a0.3_r2_p0.4+tm-xgb@0.5, gbdt-a0_r0, gbdt-a0_r0+dualstream@0.25, gbdt-a0_r0+dualstream@0.5, gbdt-a0_r0+itransformer@0.25, gbdt-a0_r0+itransformer@0.5, gbdt-a0_r0+tm-v2-xgb@0.25, gbdt-a0_r0+tm-v2-xgb@0.5, gbdt-a0_r0+tm-xgb@0.25, gbdt-a0_r0+tm-xgb@0.5, itransformer, tm-lr, tm-v2-xgb, tm-xgb
-- 结论（Time-MoE）：F2 选中 tm-v2-xgb 65.59 不低于 同协议最佳 GBDT 65.38（a0.1_r2_p0.4）；F3 选中 tm-v2-xgb 58.61 低于 同协议最佳 GBDT 59.56（a0.3_r2_p0.4）。
-- 事后参考（不参与选择）：F2 tm-v2-xgb 65.59；F3 gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.25 59.72。
+| F2 | selected | tm-v2-st | 0.15 | 63.59 | 0.6429 |
+| F3 | selected | gbdt-a0_r0+tm-v2-st@0.25 | 0.3 | 59.13 | 0.5941 |
+- F1: PCA 256 维（解释率 1.000），755 训练 / 15545 窗口；头部训练耗时 330s
+- F2: PCA 256 维（解释率 0.972），62255 训练 / 10565 窗口；头部训练耗时 280s
+- F3: PCA 256 维（解释率 0.959），70000 训练 / 9245 窗口；头部训练耗时 510s
+- 候选集合（40 个）：dualstream, gbdt-a0.3_r2_p0.4, gbdt-a0.3_r2_p0.4+dualstream@0.25, gbdt-a0.3_r2_p0.4+dualstream@0.5, gbdt-a0.3_r2_p0.4+itransformer@0.25, gbdt-a0.3_r2_p0.4+itransformer@0.5, gbdt-a0.3_r2_p0.4+tm-v2-st@0.1, gbdt-a0.3_r2_p0.4+tm-v2-st@0.15 …
+- 结论（Time-MoE，协议口径）：F2 内层选中 tm-v2-st 63.59 低于 同协议最佳 GBDT 65.38（a0.1_r2_p0.4）；F3 内层选中 gbdt-a0_r0+tm-v2-st@0.25 59.13 低于 同协议最佳 GBDT 59.56（a0.3_r2_p0.4）。
+- 事后最佳（不参与选择）：F2 rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.35 65.60（内层选中 tm-v2-st 63.59，差 +2.02）；F3 rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.5 60.19（内层选中 gbdt-a0_r0+tm-v2-st@0.25 59.13，差 +1.06）。
+- 选择瓶颈：内层窗口仅 1–2 个（F1 只有 755 条训练样本），候选池越大内层选择越不可靠；这是当前分数的主要限制，见 §5。
 
 ### 独立 iTransformer 变体（variate-as-token，同 8GB 约束）
 
@@ -185,8 +188,10 @@
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
-| Time-MoE-50M 冻结特征 | 本轮已实测 | 逐通道隐藏态均值池化 → PCA-256 → XGB 头/线性探针；见上方 Time-MoE 小节 |
-| 独立 iTransformer | 本轮已实测 | variate-as-token + 静态 token；见上方 iTransformer 小节 |
+| Time-MoE-50M 冻结特征 | 本轮已实测（弱正向） | 逐通道隐藏态均值池化 → PCA-256 → XGB 头/线性探针；二阶自训练头与秩融合见 Time-MoE 小节 |
+| Time-MoE mean+last 双池化 | 负结果 | F2 外层 63.57 < mean-only 65.59；F1 AUC 0.661→0.650；F3 提取已停止 |
+| 秩空间融合（rank-space） | 已实测（事后最佳） | 分位阈值跨窗更稳；F2 65.60 / F3 60.19 为各窗最好；但内层选择未选中（选择噪声瓶颈） |
+| 独立 iTransformer | 本轮已实测（负结果） | variate-as-token + 静态 token；见上方 iTransformer 小节 |
 | MOMENT 冻结表征 | 已运行（历史轮，负结果） | 无增益 |
 | Chronos 零样本特征 | 已运行（历史轮，负结果） | 分段 AUC≈0.52 |
 | PatchTST 官方实现 | 以 repo 内 patch 化模型 + iTransformer 覆盖 variant 空间；不引入外部训练目标是本轮范围约定 | 如需官方 PatchTST 训练脚本可后续单独轮次 |
@@ -239,6 +244,7 @@
 | itrans-F2 | F2 | 61.6751 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
 | itrans-F3 | F3 | 55.3337 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
 | timemoe-F3 | F3 | 58.6058 | negative | inner-selected outer score 58.61 vs best same-protocol GBDT 59.55550764536046 (a0.3_r2_p0. |
+| tm-pooling-meanlast | F2 | 63.57 | negative | mean+last pooling worse than mean-only on F2 outer (65.59->63.57) and F1 AUC (0.661->0.650 |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

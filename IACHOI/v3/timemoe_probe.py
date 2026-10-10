@@ -34,11 +34,36 @@ from scoring import official_score, select_threshold_decision, threshold_actions
 from v3 import pipeline
 
 HEAD_CFG = dict(alpha=0.0, rounds=0, pseudo_thr=0.0)
+SELF_TRAIN_CFG = dict(alpha=0.3, rounds=2, pseudo_thr=0.40)
 HEAD_KWARGS = dict(seeds=(42, 52, 62), trees=400, depth=5, device="cuda",
                    max_bin=256, threads=8)
 FOLDS = [("F1", "2025-05-28"), ("F2", "2025-08-28"), ("F3", "2025-11-28")]
 CANDIDATE_ORDER = ["gbdt-a0_r0", "gbdt-a0.3_r2_p0.4", "tm-xgb", "tm-v2-xgb",
-                   "tm-lr", "dualstream", "itransformer"]
+                   "tm-v2-st", "tm-lr", "dualstream", "itransformer"]
+# finer blend grid for the strongest pairs; (0.25, 0.5) elsewhere
+FINE_GRID_PAIRS = {("gbdt-a0.3_r2_p0.4", "tm-v2-xgb"),
+                   ("gbdt-a0.3_r2_p0.4", "tm-v2-st")}
+FINE_WEIGHTS = (0.1, 0.15, 0.25, 0.35, 0.5)
+COARSE_WEIGHTS = (0.25, 0.5)
+
+
+def _rank_blend(a, b, w, extra=None):
+    """Rank-average blend within the given window (robust to calibration)."""
+    from scipy.stats import rankdata
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    p = (1.0 - float(w)) * rankdata(a) / len(a) + float(w) * rankdata(b) / len(b)
+    if extra is not None:
+        c, wc = extra
+        c = np.asarray(c, dtype=float)
+        p = p * (1.0 - float(wc)) + float(wc) * rankdata(c) / len(c)
+    return p
+
+
+def _fusion_weights(base, addl):
+    if (base, addl) in FINE_GRID_PAIRS:
+        return FINE_WEIGHTS
+    return COARSE_WEIGHTS
 
 
 def _df(a, prefix):
@@ -89,11 +114,24 @@ def build_fold(work, name, args, log):
         f"({time.time() - t0:.0f}s)")
     yt = data["yt"].astype(int)
     yw = data["yw"].astype(int)
+    ckpt_path = work / f"timemoe_ckpt_{name}.npz"
+    existing = None
+    if args.extend and ckpt_path.exists():
+        existing = _read_npz(ckpt_path)
+        log(f"[tm-build:{name}] extend from existing ckpt "
+            f"({len(existing.files)} arrays)")
+
+    def have(variant):
+        return (existing is not None
+                and f"cfg|{variant}|p" in existing.files)
+
     out = {}
-    preds = pipeline.fit_predict_window(
-        _df(ztrain, "tm"), yt, _df(zwindow, "tm"), HEAD_CFG, **HEAD_KWARGS)
-    out["tm-xgb"] = {t: preds[t] for t in ("p", "s", "l")}
-    log(f"[tm-build:{name}] tm-xgb done ({time.time() - t0:.0f}s)")
+    if not have("tm-xgb"):
+        preds = pipeline.fit_predict_window(
+            _df(ztrain, "tm"), yt, _df(zwindow, "tm"), HEAD_CFG,
+            **HEAD_KWARGS)
+        out["tm-xgb"] = {t: preds[t] for t in ("p", "s", "l")}
+        log(f"[tm-build:{name}] tm-xgb done ({time.time() - t0:.0f}s)")
     xt = data["xt"]
     xw = data["xw"]
     cols = _columns_of(data, work / f"timemoe_{name}.npz")
@@ -101,31 +139,44 @@ def build_fold(work, name, args, log):
                        columns=cols + [f"tm{i}" for i in range(ztrain.shape[1])])
     xwd = pd.DataFrame(np.hstack([xw, zwindow]),
                        columns=cols + [f"tm{i}" for i in range(zwindow.shape[1])])
-    preds = pipeline.fit_predict_window(xtd, yt, xwd, HEAD_CFG, **HEAD_KWARGS)
-    out["tm-v2-xgb"] = {t: preds[t] for t in ("p", "s", "l")}
-    log(f"[tm-build:{name}] tm-v2-xgb done ({time.time() - t0:.0f}s)")
-    from sklearn.linear_model import LogisticRegression, Ridge
-    lr = LogisticRegression(C=1.0, max_iter=2000)
-    lr.fit(ztrain, (yt <= 3).astype(int))
-    p_lr = lr.predict_proba(zwindow)[:, 1]
-    short_mask = yt <= 3
-    ridge_s = Ridge(alpha=1.0).fit(ztrain[short_mask], yt[short_mask])
-    ridge_l = Ridge(alpha=1.0).fit(ztrain[~short_mask], yt[~short_mask])
-    out["tm-lr"] = dict(p=p_lr,
-                        s=np.clip(ridge_s.predict(zwindow), 0, 3),
-                        l=np.clip(ridge_l.predict(zwindow), 4, 45))
-    log(f"[tm-build:{name}] tm-lr done ({time.time() - t0:.0f}s)")
-    arrays = dict(y=yw,
-                  meta_indicator=np.asarray(data["indicator"]).astype(str),
-                  meta_group=np.asarray(data["group"]).astype(str),
-                  meta_date=np.asarray(data["date"]).astype(str))
+    if not have("tm-v2-xgb"):
+        preds = pipeline.fit_predict_window(xtd, yt, xwd, HEAD_CFG,
+                                            **HEAD_KWARGS)
+        out["tm-v2-xgb"] = {t: preds[t] for t in ("p", "s", "l")}
+        log(f"[tm-build:{name}] tm-v2-xgb done ({time.time() - t0:.0f}s)")
+    if not have("tm-lr"):
+        from sklearn.linear_model import LogisticRegression, Ridge
+        lr = LogisticRegression(C=1.0, max_iter=2000)
+        lr.fit(ztrain, (yt <= 3).astype(int))
+        p_lr = lr.predict_proba(zwindow)[:, 1]
+        short_mask = yt <= 3
+        ridge_s = Ridge(alpha=1.0).fit(ztrain[short_mask], yt[short_mask])
+        ridge_l = Ridge(alpha=1.0).fit(ztrain[~short_mask], yt[~short_mask])
+        out["tm-lr"] = dict(p=p_lr,
+                            s=np.clip(ridge_s.predict(zwindow), 0, 3),
+                            l=np.clip(ridge_l.predict(zwindow), 4, 45))
+        log(f"[tm-build:{name}] tm-lr done ({time.time() - t0:.0f}s)")
+    if not have("tm-v2-st"):
+        preds = pipeline.fit_predict_window(xtd, yt, xwd, SELF_TRAIN_CFG,
+                                            **HEAD_KWARGS)
+        out["tm-v2-st"] = {t: preds[t] for t in ("p", "s", "l")}
+        log(f"[tm-build:{name}] tm-v2-st (alpha=0.3, rounds=2) done "
+            f"({time.time() - t0:.0f}s)")
+    if existing is not None:
+        arrays = {k: existing[k] for k in existing.files}
+    else:
+        arrays = dict(y=yw,
+                      meta_indicator=np.asarray(data["indicator"]).astype(str),
+                      meta_group=np.asarray(data["group"]).astype(str),
+                      meta_date=np.asarray(data["date"]).astype(str))
     for cfg, pred in out.items():
         for tag in ("p", "s", "l"):
             arrays[f"cfg|{cfg}|{tag}"] = pred[tag]
-    np.savez_compressed(work / f"timemoe_ckpt_{name}.npz", **arrays)
+    np.savez_compressed(ckpt_path, **arrays)
     meta = dict(name=name, pca=int(ztrain.shape[1]),
                 explained=float(pca.explained_variance_ratio_.sum()),
                 n_train=int(len(yt)), n_window=int(len(yw)),
+                trained=sorted(out), extended=bool(existing is not None),
                 runtime_s=round(time.time() - t0, 1))
     (work / f"timemoe_ckpt_{name}.json").write_text(
         json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf8")
@@ -148,7 +199,7 @@ def load_candidates(name, args):
     tm_path = Path(args.work_dir) / f"timemoe_ckpt_{name}.npz"
     if tm_path.exists():
         data = np.load(tm_path, allow_pickle=False)
-        for cfg in ("tm-xgb", "tm-v2-xgb", "tm-lr"):
+        for cfg in ("tm-xgb", "tm-v2-xgb", "tm-v2-st", "tm-lr"):
             key = f"cfg|{cfg}"
             if f"{key}|p" in data.files:
                 out[cfg] = dict(p=data[f"{key}|p"], s=data[f"{key}|s"],
@@ -166,13 +217,33 @@ def load_candidates(name, args):
     if len(ys) > 1:
         raise ValueError(f"window {name}: candidate label rows disagree")
     fused = {}
+    rank_pairs = (("gbdt-a0.3_r2_p0.4", "tm-v2-xgb", (0.35, 0.5)),
+                  ("gbdt-a0.3_r2_p0.4", "tm-v2-st", (0.35, 0.5)),
+                  ("gbdt-a0_r0", "tm-v2-st", (0.5,)))
+    for base, addl, weights in rank_pairs:
+        if base not in out or addl not in out:
+            continue
+        for w in weights:
+            fused[f"rank({base},{addl})@{w}"] = dict(
+                p=_rank_blend(out[base]["p"], out[addl]["p"], w),
+                s=out[base]["s"], l=out[base]["l"], y=out[base]["y"])
+    if ("gbdt-a0.3_r2_p0.4" in out and "tm-v2-xgb" in out
+            and "tm-v2-st" in out):
+        fused["rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb,tm-v2-st)@0.5/0.25/0.25"] = dict(
+            p=_rank_blend(out["gbdt-a0.3_r2_p0.4"]["p"],
+                          out["tm-v2-xgb"]["p"], 0.5, extra=
+                          (out["tm-v2-st"]["p"], 0.25)),
+            s=out["gbdt-a0.3_r2_p0.4"]["s"],
+            l=out["gbdt-a0.3_r2_p0.4"]["l"],
+            y=out["gbdt-a0.3_r2_p0.4"]["y"])
     for base in ("gbdt-a0.3_r2_p0.4", "gbdt-a0_r0"):
         if base not in out:
             continue
-        for addl in ("tm-v2-xgb", "tm-xgb", "itransformer", "dualstream"):
+        for addl in ("tm-v2-xgb", "tm-v2-st", "tm-xgb", "itransformer",
+                     "dualstream"):
             if addl not in out:
                 continue
-            for w in (0.25, 0.5):
+            for w in _fusion_weights(base, addl):
                 fused[f"{base}+{addl}@{w}"] = dict(
                     p=pipeline.fuse_short_probability(out[base]["p"],
                                                       out[addl]["p"], w),
@@ -210,7 +281,12 @@ def evaluate(args, log):
 
     def cands_for(name):
         if name not in cache:
-            cache[name] = load_candidates(name, args)
+            cands = load_candidates(name, args)
+            if args.candidates:
+                keep = tuple(x.strip() for x in args.candidates.split(",")
+                             if x.strip())
+                cands = {k: v for k, v in cands.items() if k in keep}
+            cache[name] = cands
         return cache[name]
 
     all_rows, summary = [], []
@@ -280,10 +356,17 @@ def main():
     ap.add_argument("--work-dir", default="runs_v3_nested/timemoe")
     ap.add_argument("--xgb-dir", default="runs_v3_nested/full")
     ap.add_argument("--dl-dirs", default="")
+    ap.add_argument("--candidates", default="",
+                    help="comma-separated exact candidate names: restrict the "
+                         "pool (e.g. for a pre-declared finalist set)")
+    ap.add_argument("--out-name", default="timemoe_eval.json")
     ap.add_argument("--folds", default="F1:2025-05-28,F2:2025-08-28,"
                                       "F3:2025-11-28")
     ap.add_argument("--pca", type=int, default=256)
     ap.add_argument("--build", action="store_true")
+    ap.add_argument("--extend", action="store_true",
+                    help="with --build: only train variants missing from an "
+                         "existing ckpt (keeps already trained heads)")
     ap.add_argument("--evaluate", action="store_true")
     args = ap.parse_args()
     work = Path(args.work_dir)
@@ -308,7 +391,7 @@ def main():
         rows, summary = evaluate(args, log)
         out = dict(date=pd.Timestamp.now().strftime("%Y-%m-%d %H:%M"),
                    rows=rows, summary=summary, args=vars(args))
-        (work / "timemoe_eval.json").write_text(
+        (work / args.out_name).write_text(
             json.dumps(out, indent=2, ensure_ascii=False, default=float),
             encoding="utf8")
         print(pd.DataFrame(

@@ -76,6 +76,23 @@ def test_columns_of_json_string(tmp_path):
     assert timemoe_probe._columns_of(data) == ["f1", "f2"]
 
 
+def test_fusion_weights_grid():
+    assert timemoe_probe._fusion_weights("gbdt-a0.3_r2_p0.4", "tm-v2-xgb") == (
+        0.1, 0.15, 0.25, 0.35, 0.5)
+    assert timemoe_probe._fusion_weights("gbdt-a0.3_r2_p0.4", "tm-v2-st") == (
+        0.1, 0.15, 0.25, 0.35, 0.5)
+    assert timemoe_probe._fusion_weights("gbdt-a0_r0", "tm-xgb") == (0.25, 0.5)
+
+
+def test_rank_blend_bounds_and_triple():
+    a = np.array([0.1, 0.5, 0.9, 0.2])
+    b = np.array([0.9, 0.1, 0.5, 0.2])
+    p = timemoe_probe._rank_blend(a, b, 0.5)
+    assert p.shape == a.shape and p.min() > 0 and p.max() <= 1
+    t = timemoe_probe._rank_blend(a, b, 0.5, extra=(b, 0.25))
+    assert t.shape == a.shape and np.isfinite(t).all()
+
+
 def test_select_decision_default_and_rank_order():
     dec = timemoe_probe._select_decision(np.array([]), np.array([]),
                                          np.array([]), np.array([]))

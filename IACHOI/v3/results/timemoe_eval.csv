@@ -3,11 +3,26 @@ F1,outer,gbdt-a0_r0,0.4,4,52.6746,0.6162,2.1411,25.1405,,a0.3_r2_p0.4,52.8548,in
 F1,outer,gbdt-a0.3_r2_p0.4,0.4,4,52.8548,0.6147,2.11,25.1777,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,tm-xgb,0.4,4,47.5749,0.4515,1.5824,26.3562,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,tm-v2-xgb,0.4,4,54.4621,0.6288,2.0244,25.2365,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,tm-v2-st,0.4,4,55.0943,0.6321,1.9754,25.2642,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,tm-lr,0.4,4,47.0593,0.5471,2.2999,25.3438,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,dualstream,0.4,4,53.3965,0.5669,1.7094,26.1571,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,itransformer,0.4,4,51.763,0.5213,1.5778,26.5801,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb)@0.35",0.4,4,54.4946,0.589,1.7431,25.7887,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb)@0.5",0.4,4,54.4393,0.5886,1.7466,25.7887,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.35",0.4,4,54.9572,0.5945,1.7286,25.7843,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.5",0.4,4,55.111,0.5968,1.7266,25.7808,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,"rank(gbdt-a0_r0,tm-v2-st)@0.5",0.4,4,55.0534,0.5961,1.7281,25.7922,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb,tm-v2-st)@0.5/0.25/0.25",0.4,4,54.6838,0.5918,1.7411,25.7817,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.1,0.4,4,52.8339,0.6142,2.1093,25.1792,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.15,0.4,4,52.8169,0.614,2.1094,25.1805,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.25,0.4,4,52.8514,0.6142,2.1073,25.1813,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.35,0.4,4,52.9221,0.6148,2.1033,25.1819,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.5,0.4,4,53.0801,0.6166,2.0977,25.1825,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.1,0.4,4,52.9162,0.6149,2.1043,25.1856,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.15,0.4,4,53.0272,0.6158,2.0983,25.1901,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.25,0.4,4,53.3163,0.6182,2.0818,25.1976,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.35,0.4,4,53.8944,0.6221,2.0431,25.2258,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.5,0.4,4,54.8743,0.6278,1.9702,25.3089,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0.3_r2_p0.4+tm-xgb@0.25,0.4,4,52.8638,0.614,2.1044,25.19,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0.3_r2_p0.4+tm-xgb@0.5,0.4,4,52.9704,0.6134,2.0881,25.2163,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0.3_r2_p0.4+itransformer@0.25,0.4,4,52.8489,0.6143,2.1084,25.1814,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
@@ -16,6 +31,8 @@ F1,outer,gbdt-a0.3_r2_p0.4+dualstream@0.25,0.4,4,52.8727,0.6145,2.107,25.1846,,a
 F1,outer,gbdt-a0.3_r2_p0.4+dualstream@0.5,0.4,4,53.1262,0.6154,2.0838,25.2088,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0_r0+tm-v2-xgb@0.25,0.4,4,53.0508,0.6194,2.1198,25.1629,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0_r0+tm-v2-xgb@0.5,0.4,4,53.5797,0.623,2.0848,25.193,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0_r0+tm-v2-st@0.25,0.4,4,54.9123,0.6321,1.9957,25.2616,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0_r0+tm-v2-st@0.5,0.4,4,55.1215,0.6316,1.968,25.3076,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0_r0+tm-xgb@0.25,0.4,4,52.9873,0.6134,2.0854,25.2347,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0_r0+tm-xgb@0.5,0.4,4,53.5688,0.6051,1.9607,25.448,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
 F1,outer,gbdt-a0_r0+itransformer@0.25,0.4,4,52.9694,0.617,2.1133,25.1708,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
@@ -26,11 +43,26 @@ F2,outer,gbdt-a0_r0,0.25,4,64.6935,0.6684,1.1377,25.8648,F1,a0.1_r2_p0.4,65.3827
 F2,outer,gbdt-a0.3_r2_p0.4,0.15,4,64.1413,0.6493,1.0665,26.0957,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,tm-xgb,0.2,4,57.46,0.546,1.1024,26.8793,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,tm-v2-xgb,0.35,4,65.5878,0.6972,1.2389,25.4742,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,tm-v2-st,0.15,-1,63.5882,0.6429,1.0878,25.9721,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,tm-lr,0.15,4,56.685,0.5491,1.2172,26.5225,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,dualstream,0.4,4,56.4078,0.6012,1.6223,25.3248,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,itransformer,0.3,4,53.2821,0.5739,1.7858,25.3932,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb)@0.35",0.5,-1,61.5238,0.7052,1.7661,24.4564,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb)@0.5",0.45,-1,63.0119,0.7081,1.6157,24.6639,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.35",0.4,4,65.6033,0.7095,1.3245,25.2332,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.5",0.5,4,64.0841,0.7092,1.4989,24.8996,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,"rank(gbdt-a0_r0,tm-v2-st)@0.5",0.45,4,64.7767,0.7095,1.4199,25.0756,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb,tm-v2-st)@0.5/0.25/0.25",0.5,-1,61.6575,0.7069,1.7629,24.4412,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.1,0.15,4,63.907,0.6453,1.0653,26.1299,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.15,0.15,4,63.7544,0.6425,1.0628,26.1516,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.25,0.15,-1,63.2983,0.639,1.0927,26.0361,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.35,0.15,-1,63.0827,0.6346,1.0867,26.0768,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.5,0.2,-1,64.0352,0.6563,1.131,25.8223,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.1,0.15,4,64.0557,0.6472,1.0616,26.1207,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.15,0.15,-1,63.7534,0.6469,1.096,25.967,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.25,0.15,-1,63.7693,0.6459,1.0876,25.9836,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.35,0.15,-1,63.8319,0.6464,1.0837,25.9865,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.5,0.2,-1,64.6484,0.6656,1.1261,25.7607,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0.3_r2_p0.4+tm-xgb@0.25,0.2,4,63.1122,0.6287,1.0394,26.2697,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0.3_r2_p0.4+tm-xgb@0.5,0.35,4,65.3667,0.6778,1.1268,25.8004,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0.3_r2_p0.4+itransformer@0.25,0.15,4,63.366,0.6356,1.0591,26.1869,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
@@ -39,6 +71,8 @@ F2,outer,gbdt-a0.3_r2_p0.4+dualstream@0.25,0.15,4,63.515,0.6383,1.0614,26.1627,F
 F2,outer,gbdt-a0.3_r2_p0.4+dualstream@0.5,0.25,-1,63.6814,0.6635,1.223,25.6096,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0_r0+tm-v2-xgb@0.25,0.25,4,64.8132,0.6691,1.1284,25.8846,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0_r0+tm-v2-xgb@0.5,0.3,4,65.4833,0.6881,1.1856,25.6691,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0_r0+tm-v2-st@0.25,0.3,4,65.5875,0.6875,1.169,25.6934,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0_r0+tm-v2-st@0.5,0.25,4,65.1018,0.6721,1.1163,25.8961,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0_r0+tm-xgb@0.25,0.3,4,64.7321,0.6681,1.1305,25.8826,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0_r0+tm-xgb@0.5,0.4,4,65.1965,0.6911,1.2401,25.5293,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
 F2,outer,gbdt-a0_r0+itransformer@0.25,0.25,4,63.5343,0.6514,1.1507,25.9637,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
@@ -49,11 +83,26 @@ F3,outer,gbdt-a0_r0,0.3,4,58.7993,0.6022,1.3703,24.9888,"F1,F2",a0.3_r2_p0.4,59.
 F3,outer,gbdt-a0.3_r2_p0.4,0.3,4,59.5555,0.6182,1.3948,24.91,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,tm-xgb,0.3,4,49.7032,0.4306,1.2054,26.4221,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,tm-v2-xgb,0.35,4,58.6058,0.6045,1.4051,25.1046,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,tm-v2-st,0.35,4,59.3766,0.5996,1.2823,25.2823,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,tm-lr,0.15,4,49.984,0.4528,1.3282,26.1465,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,dualstream,0.4,4,51.3116,0.5008,1.518,25.3742,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,itransformer,0.15,4,50.0612,0.4953,1.6226,25.2635,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb)@0.35",0.35,4,59.7164,0.6121,1.3338,25.0333,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb)@0.5",0.35,4,59.7177,0.6124,1.3358,25.0333,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.35",0.35,4,59.7525,0.6128,1.334,25.0364,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.5",0.4,4,60.1868,0.6276,1.3882,24.8715,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,"rank(gbdt-a0_r0,tm-v2-st)@0.5",0.4,4,60.0567,0.6246,1.3824,24.8744,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,"rank(gbdt-a0.3_r2_p0.4,tm-v2-xgb,tm-v2-st)@0.5/0.25/0.25",0.35,4,59.8461,0.6154,1.3411,25.0296,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.1,0.3,4,59.5263,0.6164,1.3859,24.9337,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.15,0.3,4,59.5686,0.6157,1.3759,24.9488,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.25,0.3,4,59.719,0.6151,1.3549,24.9763,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.35,0.25,4,58.872,0.5899,1.2753,25.2349,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-xgb@0.5,0.25,4,58.7647,0.5828,1.2377,25.3202,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.1,0.25,4,59.2307,0.5994,1.3,25.1527,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.15,0.25,4,59.1741,0.5965,1.2866,25.1936,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.25,0.25,4,59.2986,0.5948,1.2599,25.2541,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.35,0.3,4,59.5598,0.6042,1.2957,25.1605,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4+tm-v2-st@0.5,0.35,4,59.8169,0.61,1.3065,25.107,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0.3_r2_p0.4+tm-xgb@0.25,0.3,4,58.9132,0.5917,1.2828,25.2077,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0.3_r2_p0.4+tm-xgb@0.5,0.4,4,59.0392,0.5984,1.3151,25.1379,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0.3_r2_p0.4+itransformer@0.25,0.25,4,55.8673,0.5368,1.248,25.5506,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
@@ -62,6 +111,8 @@ F3,outer,gbdt-a0.3_r2_p0.4+dualstream@0.25,0.25,4,56.6214,0.5387,1.1752,25.6103,
 F3,outer,gbdt-a0.3_r2_p0.4+dualstream@0.5,0.25,4,55.3191,0.5164,1.1691,25.7094,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0_r0+tm-v2-xgb@0.25,0.3,4,59.038,0.5996,1.3247,25.0697,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0_r0+tm-v2-xgb@0.5,0.3,4,59.0144,0.5945,1.2914,25.1599,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0_r0+tm-v2-st@0.25,0.3,4,59.1271,0.5941,1.275,25.2039,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0_r0+tm-v2-st@0.5,0.4,4,59.9931,0.6164,1.3322,25.0163,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0_r0+tm-xgb@0.25,0.35,4,58.9783,0.599,1.3277,25.0699,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0_r0+tm-xgb@0.5,0.4,4,58.3785,0.5864,1.3075,25.1798,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0_r0+itransformer@0.25,0.3,4,56.3529,0.5497,1.2841,25.3623,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
@@ -69,5 +120,5 @@ F3,outer,gbdt-a0_r0+itransformer@0.5,0.3,4,54.8451,0.5322,1.3353,25.3416,"F1,F2"
 F3,outer,gbdt-a0_r0+dualstream@0.25,0.35,4,58.2879,0.5817,1.2866,25.1787,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F3,outer,gbdt-a0_r0+dualstream@0.5,0.25,4,55.075,0.5135,1.1777,25.6677,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
 F1,no_inner_default,gbdt-a0_r0,0.4,4,52.6746,0.6162,2.1411,25.1405,,a0.3_r2_p0.4,52.8548,candidates ranked by leave-one-inner-out mean; outer scored once
-F2,selected,tm-v2-xgb,0.35,4,65.5878,0.6972,1.2389,25.4742,F1,a0.1_r2_p0.4,65.3827,candidates ranked by leave-one-inner-out mean; outer scored once
-F3,selected,tm-v2-xgb,0.35,4,58.6058,0.6045,1.4051,25.1046,"F1,F2",a0.3_r2_p0.4,59.5555,candidates ranked by leave-one-inner-out mean; outer scored once
+F2,selected,tm-v2-st,0.15,-1,63.5882,0.6429,1.0878,25.9721,F1,a0.1_r2_p0.4,65.3827,candidates ranked by leave-one-inner-out mean; outer scored once
+F3,selected,gbdt-a0_r0+tm-v2-st@0.25,0.3,4,59.1271,0.5941,1.275,25.2039,"F1,F2",a0.3_r2_p0.4,59.5555,candidates ranked by leave-one-inner-out mean; outer scored once
