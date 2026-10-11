@@ -90,6 +90,14 @@
 
 {{LAG_SEARCH_SECTION}}
 
+### R8 P0 密集期 A-like 回测
+
+{{DENSE_BACKTEST}}
+
+### R8 HLF-Net（标签轨迹预测）
+
+{{HLF_SECTION}}
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |

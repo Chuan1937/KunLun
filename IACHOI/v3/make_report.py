@@ -761,6 +761,57 @@ def render_lag_search():
     return "\n".join(lines)
 
 
+def render_dense_backtest():
+    """R8 P0 dense-regime A-like backtest."""
+    path = RESULTS / "dense_regime_backtest.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.dense_regime_backtest`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    lines = ["R8 P0 密集期 A-like 回测（主原点 2026-01-13→2026-02-28，46 天；"
+             "其余原点重叠、仅稳健性诊断）：", "",
+             "| 原点 | 跨度 | 基线 | score | acc | sMAE | lMAE |",
+             "|------|------|------|-------|-----|------|------|"]
+    for origin, res in d["origins"].items():
+        for name, m in res["baselines"].items():
+            lines.append(f"| {origin} | {res['horizon_days']}d | {name} | "
+                         f"{m['score']} | {m['segment_accuracy']} | "
+                         f"{m['short_mae']} | {m['long_mae']} |")
+    main = d["origins"].get("2026-01-13", {}).get("baselines", {})
+    if main:
+        lines += ["", "主原点逐 lead 分段准确率："]
+        for name in ("gbdt", "jointrank", "persistence"):
+            if name in main:
+                lines.append(f"- {name}: "
+                             f"{main[name]['per_lead_segment_accuracy']}")
+        lines.append("- 校准结论：GBDT 62.27 ≈ 平台 A 榜 62；oracle 阈值增益 "
+                     "<1 分；jointrank 在该窗反而略低于单 GBDT（61.27 vs 62.27）。")
+    return "\n".join(lines)
+
+
+def render_hlf():
+    """R8 P1/P2/P3 HLF-Net results."""
+    path = RESULTS / "hlf_results.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.hlf_probe`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    lines = ["R8 P1/P2/P3 HLF-Net（标签轨迹预测，A-like 主原点；"
+             "训练仅见 origin 之前标签）：", "",
+             "| 变体 | score | acc | 1-7d | 8-14d | 15-21d | 22-30d | 31-46d |",
+             "|------|-------|-----|------|-------|--------|--------|--------|"]
+    for v in d["variants"]:
+        pl = v["per_lead"]
+        lines.append(f"| {v['name']} | {v['score']} | {v['acc']} | "
+                     f"{pl.get('1-7d')} | {pl.get('8-14d')} | {pl.get('15-21d')} "
+                     f"| {pl.get('22-30d')} | {pl.get('31-46d')} |")
+    r = d["references"]
+    lines += ["",
+              f"- 同窗参照：persistence {r['persistence']} / GBDT {r['gbdt']} / "
+              f"TM {r['tm-v2-st']} / Mantis {r['mv2-v2-st']} / jointrank "
+              f"{r['jointrank']}；**门槛 = jointrank + 4**。",
+              f"- 结论：{d['conclusion']}"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -783,6 +834,8 @@ def main():
         "{{LABEL_MECH_SECTION}}": render_label_mech(),
         "{{COMPETITION_FACTS}}": render_competition_facts(),
         "{{LAG_SEARCH_SECTION}}": render_lag_search(),
+        "{{DENSE_BACKTEST}}": render_dense_backtest(),
+        "{{HLF_SECTION}}": render_hlf(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

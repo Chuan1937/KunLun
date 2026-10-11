@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 21:45:29｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 23:24:39｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -434,6 +434,39 @@ S_long  = 0.1 × max(0, 100 − 2 × MAE_long)
 - triple + persistence rank blend: worse
 - 结构性发现：dense-period persistence accuracy is 0.659-0.669 (last label baseline)；labels keep drifting after injection stops (G023: 3->2->0 with zero injection)；monthly label means vary wildly at similar injection activity (G053: Apr=1 vs Jan=39 with ~30 inj days)；labels look like a slowly drifting latent produced by a procedure using information not recoverable from the provided series
 
+### R8 P0 密集期 A-like 回测
+
+R8 P0 密集期 A-like 回测（主原点 2026-01-13→2026-02-28，46 天；其余原点重叠、仅稳健性诊断）：
+
+| 原点 | 跨度 | 基线 | score | acc | sMAE | lMAE |
+|------|------|------|-------|-----|------|------|
+| 2026-01-13 | 46d | persistence | 46.7856 | 0.661 | 13.6586 | 14.3742 |
+| 2026-01-13 | 46d | mode30 | 45.146 | 0.6382 | 14.3576 | 15.72 |
+| 2026-01-13 | 46d | agew30 | 47.0536 | 0.6625 | 14.915 | 13.4848 |
+| 2026-01-13 | 46d | gbdt | 62.2727 | 0.6927 | 1.6097 | 24.016 |
+| 2026-01-13 | 46d | tm-v2-st | 62.4822 | 0.6751 | 1.4631 | 24.2893 |
+| 2026-01-13 | 46d | mv2-v2-st | 62.883 | 0.6765 | 1.4271 | 24.3115 |
+| 2026-01-13 | 46d | jointrank | 61.2717 | 0.6347 | 1.319 | 24.6973 |
+
+主原点逐 lead 分段准确率：
+- gbdt: {'1-7d': 0.841, '8-14d': 0.7107, '15-21d': 0.6714, '22-30d': 0.6391, '31-46d': 0.6624}
+- jointrank: {'1-7d': 0.7905, '8-14d': 0.6387, '15-21d': 0.6381, '22-30d': 0.6236, '31-46d': 0.5714}
+- persistence: {'1-7d': 0.8829, '8-14d': 0.748, '15-21d': 0.679, '22-30d': 0.6317, '31-46d': 0.5478}
+- 校准结论：GBDT 62.27 ≈ 平台 A 榜 62；oracle 阈值增益 <1 分；jointrank 在该窗反而略低于单 GBDT（61.27 vs 62.27）。
+
+### R8 HLF-Net（标签轨迹预测）
+
+R8 P1/P2/P3 HLF-Net（标签轨迹预测，A-like 主原点；训练仅见 origin 之前标签）：
+
+| 变体 | score | acc | 1-7d | 8-14d | 15-21d | 22-30d | 31-46d |
+|------|-------|-----|------|-------|--------|--------|--------|
+| P1 label-only (4 channels) | 56.81 | 0.5953 | 0.7952 | 0.7027 | 0.6486 | 0.5993 | 0.4518 |
+| P2 label+raw (13 channels) | 57.27 | 0.6267 | 0.7505 | 0.6947 | 0.6314 | 0.6015 | 0.5649 |
+| P3 label+raw+persistence prior (16 ch) | 56.28 | 0.5916 | 0.84 | 0.684 | 0.5876 | 0.5587 | 0.4767 |
+
+- 同窗参照：persistence 46.79 / GBDT 62.27 / TM 62.48 / Mantis 62.88 / jointrank 61.27；**门槛 = jointrank + 4**。
+- 结论：HLF beats the label-only baselines by ~+10 but stays 4-6 points below the GBDT/frozen-head family; the +4 gate is not met. Per R8 the line continues only with a clear improvement path (dense-only training, FM auxiliary features) - reported honestly as not yet there.
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -548,6 +581,7 @@ S_long  = 0.1 × max(0, 100 − 2 × MAE_long)
 | r7a-retrieval-metric-head | F1,F2,F3 | - | negative | R7-A negative: retrieval AUC F2 0.63-0.66 / F3 0.54-0.58 vs GBDT 0.77/0.70; ret-fm F2 58.3 |
 | r7-crossind-features | F1,F2,F3 | F2 64.02 / F3 59.32 | negative | Cross-indicator features add nothing: cross-v2-st vs gbdt F2 64.02/64.14 (AUC 0.7638/0.765 |
 | r7-capacity-sweep | F3 | 59.16-59.44 (best variants) | negative | Capacity saturated: best AUC 0.7050 (+0.013 vs base 0.6924) but decision score does not im |
+| r8-p1p2-hlf-net | A-like 2026-01-13 (46d) | P1 56.81 / P2 57.27 / P3 56.28 | negative | HLF beats label-only baselines by ~+10 but stays 4-6 below gbdt/jointrank; +4 gate not met |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

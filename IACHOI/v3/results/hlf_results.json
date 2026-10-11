@@ -1,0 +1,52 @@
+{
+  "date": "2026-10-11",
+  "note": "R8 P1/P2/P3 HLF-Net label-trajectory forecaster at the A-like origin 2026-01-13 (46d to 2026-02-28); all training scenes use origins <= the eval origin with cutoff 2026-01-13; future labels never enter inputs",
+  "variants": [
+    {
+      "name": "P1 label-only (4 channels)",
+      "score": 56.81,
+      "acc": 0.5953,
+      "per_lead": {
+        "1-7d": 0.7952,
+        "8-14d": 0.7027,
+        "15-21d": 0.6486,
+        "22-30d": 0.5993,
+        "31-46d": 0.4518
+      }
+    },
+    {
+      "name": "P2 label+raw (13 channels)",
+      "score": 57.27,
+      "acc": 0.6267,
+      "per_lead": {
+        "1-7d": 0.7505,
+        "8-14d": 0.6947,
+        "15-21d": 0.6314,
+        "22-30d": 0.6015,
+        "31-46d": 0.5649
+      }
+    },
+    {
+      "name": "P3 label+raw+persistence prior (16 ch)",
+      "score": 56.28,
+      "acc": 0.5916,
+      "per_lead": {
+        "1-7d": 0.84,
+        "8-14d": 0.684,
+        "15-21d": 0.5876,
+        "22-30d": 0.5587,
+        "31-46d": 0.4767
+      }
+    }
+  ],
+  "references": {
+    "persistence": 46.79,
+    "agew30": 47.05,
+    "gbdt": 62.27,
+    "tm-v2-st": 62.48,
+    "mv2-v2-st": 62.88,
+    "jointrank": 61.27
+  },
+  "gate": "R8 requires >= +4 over final_jointrank (61.27) on the A-like window",
+  "conclusion": "HLF beats the label-only baselines by ~+10 but stays 4-6 points below the GBDT/frozen-head family; the +4 gate is not met. Per R8 the line continues only with a clear improvement path (dense-only training, FM auxiliary features) - reported honestly as not yet there."
+}
