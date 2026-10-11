@@ -93,6 +93,17 @@ def test_rank_blend_bounds_and_triple():
     assert t.shape == a.shape and np.isfinite(t).all()
 
 
+def test_rank_blend_multi_weights():
+    cands = {"a": {"p": np.array([0.9, 0.1, 0.5, 0.3])},
+             "b": {"p": np.array([0.2, 0.8, 0.4, 0.6])},
+             "c": {"p": np.array([0.5, 0.5, 0.5, 0.1])}}
+    p = timemoe_probe._rank_blend_multi(cands, [("a", 0.5), ("b", 0.3),
+                                                ("c", 0.2)])
+    assert p.shape == (4,) and p.min() >= 0.001 and p.max() <= 0.999
+    p2 = timemoe_probe._rank_blend_multi(cands, [("a", 1.0)])
+    assert np.array_equal(np.argsort(p2), np.argsort(cands["a"]["p"]))
+
+
 def test_select_decision_default_and_rank_order():
     dec = timemoe_probe._select_decision(np.array([]), np.array([]),
                                          np.array([]), np.array([]))
