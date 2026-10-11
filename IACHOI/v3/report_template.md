@@ -74,6 +74,10 @@
 
 {{DIAG_SECTION}}
 
+### R7-A 监督度量/检索头（负结果）
+
+{{RETRIEVAL_SECTION}}
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |

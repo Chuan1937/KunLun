@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 17:22:42｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 19:21:27｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -274,6 +274,35 @@ R7 上限诊断（2026-10-11）：只使用已保存的 F1/F2/F3 样本外预测
 
 - 解读：oracle 阈值上界（F2 66.66 / F3 60.67）说明阈值/权重空间几乎没有剩余；即使允许逐行 oracle 选择（不可实现），F3 上界也只有 69.0（acc 0.730）。75 分需要新的判别信息，而不是继续调融合权重。批次相对秩在 50% 子采样下翻转仅 0.4%（稳定），固定历史 ECDF 映射在 F2 反而低 6.7 分，故保留批次秩方案并记录该敏感性结论。
 
+### R7-A 监督度量/检索头（负结果）
+
+R7-A 监督度量/检索头（Time-MoE + MantisV2 冻结嵌入 → SupCon 度量网络 → 历史状态 kNN 检索；内层选参、外层只读一次；**负结果**）：
+
+| 窗口 | 候选 | AUC | score | acc |
+|------|------|-----|-------|-----|
+| F1 | gbdt-a0.3_r2_p0.4 | 0.6492 | 52.8548 | 0.6147 |
+| F1 | ret-fm | 0.5617 | 48.4961 | 0.5674 |
+| F1 | ret-fmv2 | 0.573 | 50.9703 | 0.4504 |
+| F1 | rank(gbdt,ret-fm)@0.25 | 0.6482 | 54.1588 | 0.5795 |
+| F1 | rank(gbdt,ret-fmv2)@0.25 | 0.6497 | 54.4961 | 0.5824 |
+| F1 | rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25 | 0.6665 | 55.3878 | 0.5988 |
+| F2 | gbdt-a0.3_r2_p0.4 | 0.7654 | 64.1413 | 0.6493 |
+| F2 | ret-fm | 0.6341 | 58.3004 | 0.6034 |
+| F2 | ret-fmv2 | 0.6563 | 59.3705 | 0.6449 |
+| F2 | rank(gbdt,ret-fm)@0.25 | 0.7633 | 64.8804 | 0.7071 |
+| F2 | rank(gbdt,ret-fmv2)@0.25 | 0.7683 | 65.859 | 0.7085 |
+| F2 | rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25 | 0.7692 | 65.9122 | 0.713 |
+| F3 | gbdt-a0.3_r2_p0.4 | 0.6969 | 59.5555 | 0.6182 |
+| F3 | ret-fm | 0.5792 | 51.3336 | 0.5086 |
+| F3 | ret-fmv2 | 0.5438 | 50.6883 | 0.5312 |
+| F3 | rank(gbdt,ret-fm)@0.25 | 0.697 | 58.8063 | 0.5934 |
+| F3 | rank(gbdt,ret-fmv2)@0.25 | 0.6865 | 58.5992 | 0.592 |
+| F3 | rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25 | 0.7007 | 59.9958 | 0.6252 |
+
+协议选中：F2 mv2-v2-st 64.3921；F3 mv2-v2-st 58.1273（检索候选从未被选中）。
+
+结论：检索头的排序能力（AUC F2 0.63–0.66 / F3 0.54–0.58）显著低于 GBDT 与两个基础模型头（0.69–0.77），纯检索与融合均低于现有方案；按 R7 约定（多折提升 <2 分即暂停）记录为负结果，不再投入检索类融合。修正样本对比（vs GBDT）显示检索确实改对部分样本（F3 423–1386 行）但改错更多（F3 488–2190 行），净收益为负。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -385,6 +414,7 @@ R7 上限诊断（2026-10-11）：只使用已保存的 F1/F2/F3 样本外预测
 | timee-F3 | F3 | 50.8158 | negative | phase-2b TimEE ICL; near-majority predictions, far below baseline |
 | mantis-ft-F2 | F2 | 58.2506 | negative | phase-2c partial fine-tune underperforms frozen features + XGB head (58.25 vs 65.0 on F2) |
 | mantis-ft-F3 | F3 | 48.9124 | negative | phase-2c partial fine-tune underperforms frozen features + XGB head (58.25 vs 65.0 on F2) |
+| r7a-retrieval-metric-head | F1,F2,F3 | - | negative | R7-A negative: retrieval AUC F2 0.63-0.66 / F3 0.54-0.58 vs GBDT 0.77/0.70; ret-fm F2 58.3 |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

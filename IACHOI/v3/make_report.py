@@ -600,6 +600,37 @@ def render_diag():
     return "\n".join(lines)
 
 
+def render_retrieval():
+    """R7-A supervised metric/retrieval head (negative result)."""
+    path = RESULTS / "retrieval_eval.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.retrieval_probe --build/--evaluate`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    lines = ["R7-A 监督度量/检索头（Time-MoE + MantisV2 冻结嵌入 → SupCon 度量"
+             "网络 → 历史状态 kNN 检索；内层选参、外层只读一次；**负结果**）：",
+             "",
+             "| 窗口 | 候选 | AUC | score | acc |",
+             "|------|------|-----|-------|-----|"]
+    want = ("gbdt-a0.3_r2_p0.4", "ret-fm", "ret-fmv2",
+            "rank(gbdt,ret-fmv2)@0.25", "rank(gbdt,ret-fm)@0.25",
+            "rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25")
+    for r in d["rows"]:
+        if r["candidate"] in want:
+            lines.append(f"| {r['fold']} | {r['candidate']} | "
+                         f"{r.get('auc')} | {r['score']} | "
+                         f"{r['segment_accuracy']} |")
+    sel = [s for s in d["summary"] if s["scope"] == "selected"]
+    lines += ["", "协议选中：" + "；".join(
+        f"{s['fold']} {s['candidate']} {s['score']}" for s in sel)
+        + "（检索候选从未被选中）。", "",
+        "结论：检索头的排序能力（AUC F2 0.63–0.66 / F3 0.54–0.58）显著低于 GBDT "
+        "与两个基础模型头（0.69–0.77），纯检索与融合均低于现有方案；按 R7 约定"
+        "（多折提升 <2 分即暂停）记录为负结果，不再投入检索类融合。修正样本对比"
+        "（vs GBDT）显示检索确实改对部分样本（F3 423–1386 行）但改错更多"
+        "（F3 488–2190 行），净收益为负。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -618,6 +649,7 @@ def main():
         "{{DL_TABLE}}": render_dl(args.nested),
         "{{NN_PHASE}}": render_nn_phase(args.nested),
         "{{DIAG_SECTION}}": render_diag(),
+        "{{RETRIEVAL_SECTION}}": render_retrieval(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),
