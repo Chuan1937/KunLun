@@ -548,6 +548,58 @@ def render_submission(final_dirs, nested):
     return "\n".join(lines)
 
 
+def render_diag():
+    """R7 ceiling diagnostics (oracle entries are diagnostic only)."""
+    path = RESULTS / "ceiling_diag.json"
+    if not path.exists():
+        return "（诊断尚未生成：`python -m v3.diag_ceiling`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    lines = ["R7 上限诊断（2026-10-11）：只使用已保存的 F1/F2/F3 样本外预测，"
+             "回答“当前三模型的排序能力还差多少”。**所有 oracle 条目使用真实"
+             "标签，仅用于诊断，不得进入模型选择或提交。**", "",
+             "| 窗口 | 分支 | AUC | PR-AUC | ECE | 协议 score | "
+             "oracle-global | oracle-per-ind | oracle-select(诊断上界) |",
+             "|------|------|-----|--------|-----|-----------|"
+             "---------------|----------------|----------------------|"]
+    for fold in ("F1", "F2", "F3"):
+        c = d["folds"][fold]["complement"]
+        for name in ("gbdt", "tm", "mv2", "fused"):
+            r = d["folds"][fold]["branches"][name]
+            if name == "fused":
+                auc = pr = ece = "—"
+            else:
+                auc, pr, ece = r["auc"], r["pr_auc"], r["ece"]
+            g = r["oracle"]["global_threshold"]
+            pi = r["oracle"]["per_indicator"]
+            sel = (f"{c['oracle_select_score']} / "
+                   f"{c['oracle_select_segment_accuracy']}"
+                   if name == "fused" else "—")
+            lines.append(f"| {fold} | {r['label']} | {auc} | {pr} | {ece} | "
+                         f"{r['protocol']['score']} | {g['score']} | "
+                         f"{pi['score']} | {sel} |")
+    lines += ["", "结论（诊断）："]
+    for fold in ("F2", "F3"):
+        c = d["folds"][fold]["complement"]
+        r = d["rank_sensitivity"][fold]
+        sub = r["subsample_50pct_flip"]
+        lines.append(
+            f"- {fold}：union-of-correct={c['union_of_correct']}；逐行 oracle "
+            f"选择上界 {c['oracle_select_score']}（acc "
+            f"{c['oracle_select_segment_accuracy']}）；oracle 阈值上界 "
+            f"{d['folds'][fold]['branches']['fused']['oracle']['per_indicator']['score']}"
+            f"；50% 子采样决策翻转 mean={sub['mean']}；固定 ECDF 映射 "
+            f"{r.get('fixed_ecdf', {}).get('score', '—')} vs 批次秩 "
+            f"{r['batch']['score']}。")
+    lines += ["",
+              "- 解读：oracle 阈值上界（F2 66.66 / F3 60.67）说明阈值/权重"
+              "空间几乎没有剩余；即使允许逐行 oracle 选择（不可实现），F3 上界"
+              "也只有 69.0（acc 0.730）。75 分需要新的判别信息，而不是继续调"
+              "融合权重。批次相对秩在 50% 子采样下翻转仅 0.4%（稳定），固定"
+              "历史 ECDF 映射在 F2 反而低 6.7 分，故保留批次秩方案并记录该"
+              "敏感性结论。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -565,6 +617,7 @@ def main():
         "{{STATE_TABLE}}": render_state(nested),
         "{{DL_TABLE}}": render_dl(args.nested),
         "{{NN_PHASE}}": render_nn_phase(args.nested),
+        "{{DIAG_SECTION}}": render_diag(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

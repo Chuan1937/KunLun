@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 15:52:15｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 17:22:42｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -249,6 +249,31 @@
 - 结论：所有端到端神经网络（TabM/MMoE/TimEE/Mantis 微调/lag-attention）均低于同协议 GBDT 与“冻结基础模型特征+XGB 头”；最优设计为冻结特征（Mantis/Time-MoE）与 GBDT 的秩空间融合，见上表与联合协议 CSV。
 
 
+### R7 上限诊断（2026-10-11，oracle 仅诊断）
+
+R7 上限诊断（2026-10-11）：只使用已保存的 F1/F2/F3 样本外预测，回答“当前三模型的排序能力还差多少”。**所有 oracle 条目使用真实标签，仅用于诊断，不得进入模型选择或提交。**
+
+| 窗口 | 分支 | AUC | PR-AUC | ECE | 协议 score | oracle-global | oracle-per-ind | oracle-select(诊断上界) |
+|------|------|-----|--------|-----|-----------|---------------|----------------|----------------------|
+| F1 | GBDT a0.3_r2 | 0.6492 | 0.6223 | 0.3163 | 52.8548 | 54.1826 | 55.2161 | — |
+| F1 | Time-MoE tm-v2-st | 0.6711 | 0.634 | 0.2978 | 55.0943 | 55.6656 | 56.1494 | — |
+| F1 | MantisV2 mv2-v2-st | 0.6698 | 0.6383 | 0.3177 | 56.2051 | 56.4528 | 57.1909 | — |
+| F1 | rank(GBDT,TM,Mantis)@0.5/0.25/0.25 | — | — | — | 55.3878 | 55.3878 | 56.4203 | 68.6482 / 0.7788 |
+| F2 | GBDT a0.3_r2 | 0.7654 | 0.7538 | 0.1491 | 64.1413 | 66.4907 | 66.595 | — |
+| F2 | Time-MoE tm-v2-st | 0.7661 | 0.7538 | 0.1501 | 63.5882 | 65.9294 | 66.5638 | — |
+| F2 | MantisV2 mv2-v2-st | 0.7608 | 0.7574 | 0.1695 | 64.3921 | 65.3677 | 66.0077 | — |
+| F2 | rank(GBDT,TM,Mantis)@0.5/0.25/0.25 | — | — | — | 65.9122 | 66.2212 | 66.664 | 75.3073 / 0.8083 |
+| F3 | GBDT a0.3_r2 | 0.6969 | 0.6051 | 0.1741 | 59.5555 | 60.1563 | 60.8266 | — |
+| F3 | Time-MoE tm-v2-st | 0.6929 | 0.5975 | 0.2232 | 59.3766 | 59.8612 | 60.2783 | — |
+| F3 | MantisV2 mv2-v2-st | 0.6947 | 0.6088 | 0.2364 | 58.1273 | 59.841 | 60.4969 | — |
+| F3 | rank(GBDT,TM,Mantis)@0.5/0.25/0.25 | — | — | — | 59.928 | 60.1697 | 60.6708 | 69.017 / 0.7296 |
+
+结论（诊断）：
+- F2：union-of-correct=0.7083；逐行 oracle 选择上界 75.3073（acc 0.8083）；oracle 阈值上界 66.664；50% 子采样决策翻转 mean=0.004；固定 ECDF 映射 59.1817 vs 批次秩 65.9122。
+- F3：union-of-correct=0.6986；逐行 oracle 选择上界 69.017（acc 0.7296）；oracle 阈值上界 60.6708；50% 子采样决策翻转 mean=0.0039；固定 ECDF 映射 59.275 vs 批次秩 59.928。
+
+- 解读：oracle 阈值上界（F2 66.66 / F3 60.67）说明阈值/权重空间几乎没有剩余；即使允许逐行 oracle 选择（不可实现），F3 上界也只有 69.0（acc 0.730）。75 分需要新的判别信息，而不是继续调融合权重。批次相对秩在 50% 子采样下翻转仅 0.4%（稳定），固定历史 ECDF 映射在 F2 反而低 6.7 分，故保留批次秩方案并记录该敏感性结论。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -312,8 +337,8 @@
 - 决策：threshold=0.4，长段取值=4
 - 状态融合：w=0 scale=None floor=None
 - Time-MoE 秩融合（实验）：w=0.5，阈值=0.4（秩空间），长段取值=4；设计行本地回测 F1 55.39（acc 0.5988，秩阈值 0.4）；F2 65.91（acc 0.7130，秩阈值 0.4）；F3 60.00（acc 0.6252，秩阈值 0.4）；预测端随包携带构建期 TM 投影（CPU 可复现）
-- `runs_v3_nested/final_jointrank/submission/result.zip` SHA256=9bc5a6bd26b452ca21c1083e819f8b4d0dcaae7d04b5ca6d272b8c36d89051d9
-- `runs_v3_nested/final_jointrank/submission/submission_code.zip` SHA256=1d99702f5d56c19517ceb354557a92f1d551470d7a691366bf4a06cbf7210259
+- `runs_v3_nested/final_jointrank/submission/result.zip` SHA256=0ab2950dd3b4eba48d4ce292efa6ab94a4782bd7915f5a898d6d898165123c84
+- `runs_v3_nested/final_jointrank/submission/submission_code.zip` SHA256=5c4c42ceb1e2092267079b4329730a5ea6fc971f62f0197cc87b13ce2d3ec006
 - 独立复现（默认系统临时目录）：pass=True, byte_identical=True, CSV SHA256=f764191b3956fe0ce6e0d59960cfd0b375163618fdde47d66fc0dcc25737d868
 - CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass=True, byte_identical=True
 
