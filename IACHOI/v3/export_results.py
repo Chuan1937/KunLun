@@ -174,12 +174,16 @@ def export_dl(work_dir, out_name="dl_eval.csv", run_label="dl",
     return rows
 
 
-def export_timemoe(work_dir, append_registry=True):
+def export_timemoe(work_dir, append_registry=True, out_name="timemoe_eval.csv",
+                   id_prefix="timemoe", model_prefix="timemoe",
+                   feature_mode="TimeMoE-50M hidden states + PCA256 "
+                                "(+v2 tabular)",
+                   eval_file="timemoe_eval.json"):
     """Export the Time-MoE joint candidate evaluation into tracked tables."""
     work = Path(work_dir)
-    eval_path = work / "timemoe_eval.json"
+    eval_path = work / eval_file
     if not eval_path.exists():
-        raise FileNotFoundError(f"no Time-MoE evaluation at {eval_path}")
+        raise FileNotFoundError(f"no evaluation at {eval_path}")
     data = json.loads(eval_path.read_text(encoding="utf8"))
     meta_path = work / "timemoe_ckpt_meta.json"
     meta = (json.loads(meta_path.read_text(encoding="utf8"))
@@ -195,7 +199,8 @@ def export_timemoe(work_dir, append_registry=True):
                 if score > ref.get(row["fold"], ("", -1e9))[1]:
                     ref[row["fold"]] = (row["config"], score)
     columns = ["fold", "scope", "candidate", "decision_thr", "decision_long",
-               "score", "segment_accuracy", "short_mae", "long_mae", "inner",
+               "score", "segment_accuracy", "short_as_long_rate",
+               "long_as_short_rate", "short_mae", "long_mae", "inner",
                "gbdt_reference_config", "gbdt_reference_score", "protocol"]
     rows = []
     for r in data["rows"]:
@@ -204,6 +209,8 @@ def export_timemoe(work_dir, append_registry=True):
             fold=r["fold"], scope="outer", candidate=r["candidate"],
             decision_thr=r["threshold"], decision_long=r["long_value"],
             score=r["score"], segment_accuracy=r["segment_accuracy"],
+            short_as_long_rate=r.get("short_as_long_rate", ""),
+            long_as_short_rate=r.get("long_as_short_rate", ""),
             short_mae=r["short_mae"] if r["short_mae"] is not None else "",
             long_mae=r["long_mae"] if r["long_mae"] is not None else "",
             inner=r["inner"], gbdt_reference_config=cfg,
@@ -215,14 +222,16 @@ def export_timemoe(work_dir, append_registry=True):
             fold=s["fold"], scope=s["scope"], candidate=s["candidate"],
             decision_thr=s["threshold"], decision_long=s["long_value"],
             score=s["score"], segment_accuracy=s["segment_accuracy"],
+            short_as_long_rate=s.get("short_as_long_rate", ""),
+            long_as_short_rate=s.get("long_as_short_rate", ""),
             short_mae=s["short_mae"] if s["short_mae"] is not None else "",
             long_mae=s["long_mae"] if s["long_mae"] is not None else "",
             inner=s["inner"], gbdt_reference_config=cfg,
             gbdt_reference_score=(round(best, 4) if best != "" else ""),
             protocol="candidates ranked by leave-one-inner-out mean; "
                      "outer scored once"))
-    with (RESULTS / "timemoe_eval.csv").open("w", encoding="utf8",
-                                             newline="") as fh:
+    with (RESULTS / out_name).open("w", encoding="utf8",
+                                   newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
@@ -237,11 +246,11 @@ def export_timemoe(work_dir, append_registry=True):
         gain = None if best in (None, "") else s["score"] - best
         m = next((x for x in meta if x["name"] == s["fold"]), {})
         append_record(dict(
-            experiment_id=f"timemoe-{s['fold']}",
+            experiment_id=f"{id_prefix}-{s['fold']}",
             git_commit=commit, branch=branch,
             date=data.get("date", ""),
-            model=f"timemoe_frozen_features->{s['candidate']}",
-            feature_mode="TimeMoE-50M hidden states + PCA256 (+v2 tabular)",
+            model=f"{model_prefix}_frozen_features->{s['candidate']}",
+            feature_mode=feature_mode,
             outer_window=s["fold"],
             inner_selection="selected," + s["inner"],
             horizon=92, seeds="42,52,62",
@@ -256,7 +265,7 @@ def export_timemoe(work_dir, append_registry=True):
             status=("ok" if gain is not None and gain > 0 else "negative"),
             notes=f"inner-selected outer score {s['score']:.2f} vs best "
                   f"same-protocol GBDT {best if best else 'n/a'} "
-                  f"({cfg}); detailed rows in v3/results/timemoe_eval.csv"))
+                  f"({cfg}); detailed rows in v3/results/{out_name}"))
     return rows
 
 
@@ -275,10 +284,18 @@ def main():
     ap.add_argument("--run-label", default="dl")
     ap.add_argument("--model-name",
                     default="small_patch_dualstream_transformer")
+    ap.add_argument("--feature-mode", default=None,
+                    help="override feature_mode for registry rows")
+    ap.add_argument("--eval-file", default="timemoe_eval.json")
     args = ap.parse_args()
     if args.timemoe_only:
+        kwargs = dict(out_name=args.out_name, id_prefix=args.run_label,
+                      model_prefix=args.model_name,
+                      eval_file=args.eval_file)
+        if args.feature_mode:
+            kwargs["feature_mode"] = args.feature_mode
         rows = export_timemoe(args.work_dir,
-                              append_registry=not args.no_registry)
+                              append_registry=not args.no_registry, **kwargs)
         print(json.dumps({"timemoe_rows": len(rows)}, indent=2))
         return
     if args.dl_only:

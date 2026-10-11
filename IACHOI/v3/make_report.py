@@ -156,6 +156,121 @@ def _dl_table(path, meta_path):
     return lines
 
 
+def _nn_compare_line(rows_by_fold, ref, label):
+    parts = []
+    for fold in ("F2", "F3"):
+        best = None
+        for r in rows_by_fold.get(fold, []):
+            if r.get("score") is None:
+                continue
+            if best is None or r["score"] > best["score"]:
+                best = r
+        if best is not None and fold in ref:
+            cfg, base = ref[fold]
+            rel = "低于" if best["score"] < base else "不低于"
+            name = (best["candidate"] if "candidate" in best
+                    else best.get("model"))
+            parts.append(f"{fold} 最佳 {name} {best['score']:.2f} {rel} "
+                         f"同协议 GBDT {base:.2f}")
+    return f"- {label}结论：" + "；".join(parts) + "。" if parts else ""
+
+
+def render_nn_phase(nested_dir):
+    """2026-10 neural-network research line: TabM / Mantis / Lag-Attention."""
+    parent = Path(nested_dir).parent
+    ref = {}
+    abl = RESULTS / "ablation_table.csv"
+    if abl.exists():
+        with abl.open(encoding="utf8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                score = float(row["score"])
+                if score > ref.get(row["fold"], ("", -1e9))[1]:
+                    ref[row["fold"]] = (row["config"], score)
+    lines = []
+    # --- TabM + time modulation (phase 1) ---
+    tabm_path = parent / "tabm" / "tabm_eval.json"
+    if tabm_path.exists():
+        d = json.loads(tabm_path.read_text(encoding="utf8"))
+        rows = {}
+        for r in d["rows"]:
+            if r["candidate"].startswith("tabm"):
+                rows.setdefault(r["fold"], []).append(
+                    dict(candidate=r["candidate"], score=r["score"]))
+        lines.append("#### 第一轮 TabM + 时间调制（负结果）")
+        lines.append("")
+        lines.append(md_table(
+            ["窗口", "候选", "阈值", "评分", "分段准确率", "短→长误判率"],
+            [[r["fold"], r["candidate"], r["threshold"],
+              f"{r['score']:.2f}", f"{r['segment_accuracy']:.4f}",
+              f"{r['short_as_long_rate']:.4f}"
+              if r.get("short_as_long_rate") is not None else "-"]
+             for r in d["rows"] if r["candidate"].startswith("tabm")]))
+        line = _nn_compare_line(rows, ref, "TabM")
+        if line:
+            lines.append(line)
+        lines.append("")
+    # --- MantisV2 frozen features (phase 2) ---
+    mantis_path = parent / "mantis" / "mantis_eval.json"
+    if mantis_path.exists():
+        d = json.loads(mantis_path.read_text(encoding="utf8"))
+        rows = {}
+        for r in d["rows"]:
+            if "mv2" in r["candidate"]:
+                rows.setdefault(r["fold"], []).append(
+                    dict(candidate=r["candidate"], score=r["score"]))
+        best_rows = []
+        for fold in ("F2", "F3"):
+            cand = [r for r in d["rows"] if r["fold"] == fold
+                    and "mv2" in r["candidate"]]
+            if cand:
+                b = max(cand, key=lambda r: r["score"])
+                best_rows.append([fold, b["candidate"], f"{b['score']:.2f}",
+                                  f"{b['segment_accuracy']:.4f}",
+                                  f"{b['short_as_long_rate']:.4f}"
+                                  if b.get("short_as_long_rate") is not None
+                                  else "-"])
+        lines.append("#### 第二轮 MantisV2 冻结特征（F2 正向，F3 中性）")
+        lines.append("")
+        lines.append(md_table(["窗口", "最佳候选", "评分", "分段准确率",
+                               "短→长误判率"], best_rows))
+        sel = [(s["fold"], s["candidate"], f"{s['score']:.2f}")
+               for s in d.get("summary", []) if s.get("scope") == "selected"]
+        if sel:
+            lines.append("- 内层协议选中：" + "；".join(
+                f"{f} {c} {s}" for f, c, s in sel))
+        line = _nn_compare_line(rows, ref, "MantisV2")
+        if line:
+            lines.append(line)
+        lines.append("")
+    # --- lag-attention (phase 3) ---
+    for tag, title in (("dl_lagattn", "第三轮 lag-attention v1（弱结果，留档）"),
+                       ("dl_lagattn_v2",
+                        "第三轮 lag-attention v2（显式滞后互相关）")):
+        p = parent / tag / "dl_eval.json"
+        if not p.exists():
+            continue
+        d = json.loads(p.read_text(encoding="utf8"))
+        lines.append(f"#### {title}")
+        lines.append("")
+        lines.append(md_table(
+            ["窗口", "选择范围", "模型", "融合 w", "阈值", "评分",
+             "分段准确率"],
+            [[s["fold"], s["scope"], s["model"], s["fusion_w"],
+              s["threshold"], f"{s['score']:.2f}",
+              f"{s['segment_accuracy']:.4f}"]
+             for s in d.get("summary", [])]))
+        rows = {s["fold"]: [dict(candidate=f"{s['model']}@{s['fusion_w']}",
+                                 score=s["score"])]
+                for s in d.get("summary", [])}
+        line = _nn_compare_line(rows, ref, "lag-attention")
+        if line:
+            lines.append(line)
+        lines.append("")
+    if not lines:
+        return "_本轮未运行神经网络研究线_"
+    return "\n".join(lines)
+
+
 def render_dl(nested_dir):
     """Small-DL probe results if the probe ran for this nested work dir."""
     path = Path(nested_dir).parent / "dl" / "dl_eval.json"
@@ -410,6 +525,7 @@ def main():
         "{{ABLATION_TABLE}}": render_ablation(args.nested),
         "{{STATE_TABLE}}": render_state(nested),
         "{{DL_TABLE}}": render_dl(args.nested),
+        "{{NN_PHASE}}": render_nn_phase(args.nested),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

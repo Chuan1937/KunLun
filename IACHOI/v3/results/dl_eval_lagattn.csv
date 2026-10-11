@@ -1,0 +1,28 @@
+fold,scope,model,xgb_config,fusion_w,decision_thr,decision_long,score,segment_accuracy,short_mae,long_mae,inner,protocol
+F1,outer,dl,a0_r0,0.0,0.4,4,41.9025,0.5496,2.9082,24.4898,,inner-selected decision; outer labels read once
+F1,outer,dl+xgb,a0_r0,0.25,0.4,4,51.6407,0.621,2.2936,24.8941,,inner-selected decision; outer labels read once
+F1,outer,dl+xgb,a0_r0,0.5,0.4,4,48.919,0.6105,2.532,24.6113,,inner-selected decision; outer labels read once
+F1,outer,dl+xgb,a0_r0,0.75,0.4,4,41.9025,0.5496,2.9082,24.4898,,inner-selected decision; outer labels read once
+F1,outer,dl,a0.3_r2_p0.4,0.0,0.4,4,41.9025,0.5496,2.9082,24.4898,,inner-selected decision; outer labels read once
+F1,outer,dl+xgb,a0.3_r2_p0.4,0.25,0.4,4,52.6365,0.6145,2.1341,25.1442,,inner-selected decision; outer labels read once
+F1,outer,dl+xgb,a0.3_r2_p0.4,0.5,0.4,4,52.2803,0.6161,2.1862,25.0623,,inner-selected decision; outer labels read once
+F1,outer,dl+xgb,a0.3_r2_p0.4,0.75,0.4,4,41.9025,0.5496,2.9082,24.4898,,inner-selected decision; outer labels read once
+F2,outer,dl,a0_r0,0.0,0.25,4,40.3599,0.4929,2.7094,24.133,F1,inner-selected decision; outer labels read once
+F2,outer,dl+xgb,a0_r0,0.25,0.2,4,64.44,0.6628,1.1268,25.9191,F1,inner-selected decision; outer labels read once
+F2,outer,dl+xgb,a0_r0,0.5,0.15,4,64.1259,0.6532,1.0955,26.0305,F1,inner-selected decision; outer labels read once
+F2,outer,dl+xgb,a0_r0,0.75,0.15,4,64.8829,0.6914,1.2797,25.4299,F1,inner-selected decision; outer labels read once
+F2,outer,dl,a0.3_r2_p0.4,0.0,0.15,4,42.4956,0.5101,2.5842,24.2586,F1,inner-selected decision; outer labels read once
+F2,outer,dl+xgb,a0.3_r2_p0.4,0.25,0.15,4,64.7399,0.6617,1.0851,25.9834,F1,inner-selected decision; outer labels read once
+F2,outer,dl+xgb,a0.3_r2_p0.4,0.5,0.15,4,65.5055,0.6773,1.1077,25.8273,F1,inner-selected decision; outer labels read once
+F2,outer,dl+xgb,a0.3_r2_p0.4,0.75,0.15,4,65.9552,0.6948,1.1803,25.5631,F1,inner-selected decision; outer labels read once
+F3,outer,dl,a0_r0,0.0,0.25,4,46.8604,0.5656,2.4805,23.7582,"F1,F2",inner-selected decision; outer labels read once
+F3,outer,dl+xgb,a0_r0,0.25,0.25,4,58.4294,0.5966,1.3736,25.036,"F1,F2",inner-selected decision; outer labels read once
+F3,outer,dl+xgb,a0_r0,0.5,0.2,4,58.1326,0.5957,1.3998,25.0481,"F1,F2",inner-selected decision; outer labels read once
+F3,outer,dl+xgb,a0_r0,0.75,0.15,4,57.5697,0.6018,1.5062,24.9252,"F1,F2",inner-selected decision; outer labels read once
+F3,outer,dl,a0.3_r2_p0.4,0.0,0.3,4,46.5552,0.5654,2.514,23.7103,"F1,F2",inner-selected decision; outer labels read once
+F3,outer,dl+xgb,a0.3_r2_p0.4,0.25,0.25,4,59.4017,0.6147,1.388,24.9468,"F1,F2",inner-selected decision; outer labels read once
+F3,outer,dl+xgb,a0.3_r2_p0.4,0.5,0.2,4,59.4055,0.6142,1.3832,24.9811,"F1,F2",inner-selected decision; outer labels read once
+F3,outer,dl+xgb,a0.3_r2_p0.4,0.75,0.15,4,58.4439,0.6027,1.4124,25.0335,"F1,F2",inner-selected decision; outer labels read once
+F1,unselected_default,dl,a0_r0,0.0,0.4,4,41.9025,0.5496,2.9082,24.4898,,candidate assessed with inner-only decisions
+F2,selected,dl+xgb,a0_r0,0.5,0.15,4,64.1259,0.6532,1.0955,26.0305,F1,candidate assessed with inner-only decisions
+F3,selected,dl+xgb,a0.3_r2_p0.4,0.75,0.15,4,58.4439,0.6027,1.4124,25.0335,"F1,F2",candidate assessed with inner-only decisions

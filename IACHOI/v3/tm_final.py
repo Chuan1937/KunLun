@@ -33,7 +33,6 @@ from run import training_queries
 from v3 import pipeline
 from v3.data import LagDataset, SequenceCache
 from v3.scan_final import _design, _raw_store
-from v3.timemoe_features import extract_series
 
 
 def _queries(ds, origin, horizon, max_rows):
@@ -47,8 +46,6 @@ def _queries(ds, origin, horizon, max_rows):
 
 def extract(args):
     from features import read_dataset
-    from transformers import AutoModelForCausalLM
-    import torch
     ds = read_dataset(args.data_dir, need_test=True)
     labels = ds["labels"]
     origin = labels.PROD_DATE.max()
@@ -69,18 +66,31 @@ def extract(args):
     test_cache = SequenceCache(test_ds)
     print(f"[tm-final] sequences: {train_cache.n} train + {test_cache.n} test "
           f"({time.time() - t0:.0f}s)", flush=True)
-    model = AutoModelForCausalLM.from_pretrained(
-        args.model_dir, trust_remote_code=True,
-        torch_dtype=torch.bfloat16).to(args.device).eval()
-    ftrain = extract_series(train_cache.seq, model.model, args.device,
-                            args.batch_series, "final/train")
-    ftest = extract_series(test_cache.seq, model.model, args.device,
-                           args.batch_series, "final/test")
-    peak = (torch.cuda.max_memory_allocated() / 2 ** 20
-            if args.device == "cuda" else 0.0)
-    del model, train_cache, test_cache
-    if args.device == "cuda":
-        torch.cuda.empty_cache()
+    if args.source == "mantis":
+        from v3.mantis_features import build_model
+        from v3.mantis_features import extract_series as mx
+        model = build_model(args.model_dir, args.device)
+        ftrain = mx(train_cache.seq, model, args.device, 64, "final/train")
+        ftest = mx(test_cache.seq, model, args.device, 64, "final/test")
+        peak = 0.0
+        del model
+    else:
+        import torch
+        from transformers import AutoModelForCausalLM
+        from v3.timemoe_features import extract_series as tx
+        model = AutoModelForCausalLM.from_pretrained(
+            args.model_dir, trust_remote_code=True,
+            torch_dtype=torch.bfloat16).to(args.device).eval()
+        ftrain = tx(train_cache.seq, model.model, args.device,
+                    args.batch_series, "final/train")
+        ftest = tx(test_cache.seq, model.model, args.device,
+                   args.batch_series, "final/test")
+        peak = (torch.cuda.max_memory_allocated() / 2 ** 20
+                if args.device == "cuda" else 0.0)
+        del model
+        if args.device == "cuda":
+            torch.cuda.empty_cache()
+    del train_cache, test_cache
     from sklearn.decomposition import PCA
     from sklearn.preprocessing import StandardScaler
     scaler = StandardScaler().fit(ftrain)
@@ -96,7 +106,7 @@ def extract(args):
         feature_dim=int(ftrain.shape[1]),
         explained=float(pca.explained_variance_ratio_.sum()),
         n_train=int(ftrain.shape[0]), n_test=int(ftest.shape[0]),
-        pooling="mean", amp="bfloat16",
+        pooling=args.source, amp="bfloat16",
         gpu_peak_torch_mib=round(peak, 1),
         runtime_s=round(time.time() - t0, 1)), indent=2, ensure_ascii=False),
         encoding="utf8")
@@ -176,7 +186,7 @@ def augment(args):
     ev_path = Path(args.evidence)
     if ev_path.exists():
         ev = json.loads(ev_path.read_text(encoding="utf8"))
-        want = "rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.5"
+        want = args.evidence_candidate
         for r in ev.get("rows", []):
             if r.get("candidate") == want:
                 evidence[r["fold"]] = dict(
@@ -219,8 +229,12 @@ def main():
     ap.add_argument("--weight", type=float, default=0.5)
     ap.add_argument("--threshold", type=float, default=0.40)
     ap.add_argument("--long-value", type=int, default=4)
+    ap.add_argument("--source", choices=["timemoe", "mantis"],
+                    default="timemoe")
     ap.add_argument("--evidence", default="runs_v3_nested/timemoe/"
                                           "timemoe_eval.json")
+    ap.add_argument("--evidence-candidate",
+                    default="rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.5")
     args = ap.parse_args()
     if args.action == "extract":
         extract(args)

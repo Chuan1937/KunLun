@@ -83,6 +83,8 @@ def train_fold(data_dir, name, origin, args, log):
         from v3.model import DualStreamLagTransformer as Net
     elif args.arch == "itransformer":
         from v3.itransformer import ITransformerLite as Net
+    elif args.arch == "lagattn":
+        from v3.lagattn import LagAttentionNet as Net
     else:
         raise ValueError(f"unknown arch {args.arch}")
     t0 = time.time()
@@ -93,6 +95,9 @@ def train_fold(data_dir, name, origin, args, log):
     if args.arch == "dualstream":
         net = Net(dim=args.dim, depth=args.depth, dropout=args.dropout,
                   forward_profile=False, profiles_in_model=True, lookahead=0,
+                  regression_heads=True).to(device)
+    elif args.arch == "lagattn":
+        net = Net(dim=args.dim, dropout=args.dropout,
                   regression_heads=True).to(device)
     else:
         net = Net(dim=args.dim, depth=args.depth, dropout=args.dropout,
@@ -321,7 +326,8 @@ def main():
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--device", default="cuda")
-    ap.add_argument("--arch", choices=["dualstream", "itransformer"],
+    ap.add_argument("--arch",
+                    choices=["dualstream", "itransformer", "lagattn"],
                     default="dualstream")
     ap.add_argument("--amp", action="store_true", default=True)
     ap.add_argument("--no-amp", dest="amp", action="store_false")

@@ -39,7 +39,7 @@ HEAD_KWARGS = dict(seeds=(42, 52, 62), trees=400, depth=5, device="cuda",
                    max_bin=256, threads=8)
 FOLDS = [("F1", "2025-05-28"), ("F2", "2025-08-28"), ("F3", "2025-11-28")]
 CANDIDATE_ORDER = ["gbdt-a0_r0", "gbdt-a0.3_r2_p0.4", "tm-xgb", "tm-v2-xgb",
-                   "tm-v2-st", "tm-lr", "dualstream", "itransformer"]
+                   "tm-v2-st", "tm-lr", "tabm", "dualstream", "itransformer"]
 # finer blend grid for the strongest pairs; (0.25, 0.5) elsewhere
 FINE_GRID_PAIRS = {("gbdt-a0.3_r2_p0.4", "tm-v2-xgb"),
                    ("gbdt-a0.3_r2_p0.4", "tm-v2-st")}
@@ -121,17 +121,22 @@ def build_fold(work, name, args, log):
         log(f"[tm-build:{name}] extend from existing ckpt "
             f"({len(existing.files)} arrays)")
 
+    prefix = args.cfg_prefix
+    names = dict(xgb=f"{prefix}-xgb", v2=f"{prefix}-v2-xgb",
+                 st=f"{prefix}-v2-st", lr=f"{prefix}-lr")
+
     def have(variant):
         return (existing is not None
                 and f"cfg|{variant}|p" in existing.files)
 
     out = {}
-    if not have("tm-xgb"):
+    if not have(names["xgb"]):
         preds = pipeline.fit_predict_window(
             _df(ztrain, "tm"), yt, _df(zwindow, "tm"), HEAD_CFG,
             **HEAD_KWARGS)
-        out["tm-xgb"] = {t: preds[t] for t in ("p", "s", "l")}
-        log(f"[tm-build:{name}] tm-xgb done ({time.time() - t0:.0f}s)")
+        out[names["xgb"]] = {t: preds[t] for t in ("p", "s", "l")}
+        log(f"[tm-build:{name}] {names['xgb']} done "
+            f"({time.time() - t0:.0f}s)")
     xt = data["xt"]
     xw = data["xw"]
     cols = _columns_of(data, work / f"timemoe_{name}.npz")
@@ -139,12 +144,13 @@ def build_fold(work, name, args, log):
                        columns=cols + [f"tm{i}" for i in range(ztrain.shape[1])])
     xwd = pd.DataFrame(np.hstack([xw, zwindow]),
                        columns=cols + [f"tm{i}" for i in range(zwindow.shape[1])])
-    if not have("tm-v2-xgb"):
+    if not have(names["v2"]):
         preds = pipeline.fit_predict_window(xtd, yt, xwd, HEAD_CFG,
                                             **HEAD_KWARGS)
-        out["tm-v2-xgb"] = {t: preds[t] for t in ("p", "s", "l")}
-        log(f"[tm-build:{name}] tm-v2-xgb done ({time.time() - t0:.0f}s)")
-    if not have("tm-lr"):
+        out[names["v2"]] = {t: preds[t] for t in ("p", "s", "l")}
+        log(f"[tm-build:{name}] {names['v2']} done "
+            f"({time.time() - t0:.0f}s)")
+    if not have(names["lr"]):
         from sklearn.linear_model import LogisticRegression, Ridge
         lr = LogisticRegression(C=1.0, max_iter=2000)
         lr.fit(ztrain, (yt <= 3).astype(int))
@@ -152,15 +158,16 @@ def build_fold(work, name, args, log):
         short_mask = yt <= 3
         ridge_s = Ridge(alpha=1.0).fit(ztrain[short_mask], yt[short_mask])
         ridge_l = Ridge(alpha=1.0).fit(ztrain[~short_mask], yt[~short_mask])
-        out["tm-lr"] = dict(p=p_lr,
-                            s=np.clip(ridge_s.predict(zwindow), 0, 3),
-                            l=np.clip(ridge_l.predict(zwindow), 4, 45))
-        log(f"[tm-build:{name}] tm-lr done ({time.time() - t0:.0f}s)")
-    if not have("tm-v2-st"):
+        out[names["lr"]] = dict(p=p_lr,
+                                s=np.clip(ridge_s.predict(zwindow), 0, 3),
+                                l=np.clip(ridge_l.predict(zwindow), 4, 45))
+        log(f"[tm-build:{name}] {names['lr']} done "
+            f"({time.time() - t0:.0f}s)")
+    if not have(names["st"]):
         preds = pipeline.fit_predict_window(xtd, yt, xwd, SELF_TRAIN_CFG,
                                             **HEAD_KWARGS)
-        out["tm-v2-st"] = {t: preds[t] for t in ("p", "s", "l")}
-        log(f"[tm-build:{name}] tm-v2-st (alpha=0.3, rounds=2) done "
+        out[names["st"]] = {t: preds[t] for t in ("p", "s", "l")}
+        log(f"[tm-build:{name}] {names['st']} (alpha=0.3, rounds=2) done "
             f"({time.time() - t0:.0f}s)")
     if existing is not None:
         arrays = {k: existing[k] for k in existing.files}
@@ -198,10 +205,14 @@ def load_candidates(name, args):
                     y=data["y"])
     tm_path = Path(args.work_dir) / f"timemoe_ckpt_{name}.npz"
     if tm_path.exists():
-        data = np.load(tm_path, allow_pickle=False)
-        for cfg in ("tm-xgb", "tm-v2-xgb", "tm-v2-st", "tm-lr"):
+        data = _read_npz(tm_path)
+        cfgs = []
+        for key in data.files:
+            if key.startswith("cfg|") and key.endswith("|p"):
+                cfgs.append(key.split("|")[1])
+        for cfg in cfgs:
             key = f"cfg|{cfg}"
-            if f"{key}|p" in data.files:
+            if f"{key}|s" in data.files and f"{key}|l" in data.files:
                 out[cfg] = dict(p=data[f"{key}|p"], s=data[f"{key}|s"],
                                 l=data[f"{key}|l"], y=data["y"])
     for spec in args.dl_dirs.split(","):
@@ -219,7 +230,9 @@ def load_candidates(name, args):
     fused = {}
     rank_pairs = (("gbdt-a0.3_r2_p0.4", "tm-v2-xgb", (0.35, 0.5)),
                   ("gbdt-a0.3_r2_p0.4", "tm-v2-st", (0.35, 0.5)),
-                  ("gbdt-a0_r0", "tm-v2-st", (0.5,)))
+                  ("gbdt-a0_r0", "tm-v2-st", (0.5,)),
+                  ("gbdt-a0.3_r2_p0.4", "mv2-v2-st", (0.5,)),
+                  ("gbdt-a0.3_r2_p0.4", "mv2-v2-xgb", (0.5,)))
     for base, addl, weights in rank_pairs:
         if base not in out or addl not in out:
             continue
@@ -239,8 +252,8 @@ def load_candidates(name, args):
     for base in ("gbdt-a0.3_r2_p0.4", "gbdt-a0_r0"):
         if base not in out:
             continue
-        for addl in ("tm-v2-xgb", "tm-v2-st", "tm-xgb", "itransformer",
-                     "dualstream"):
+        for addl in ("tm-v2-xgb", "tm-v2-st", "tm-xgb", "mv2-v2-xgb",
+                     "mv2-v2-st", "mv2-xgb", "itransformer", "dualstream"):
             if addl not in out:
                 continue
             for w in _fusion_weights(base, addl):
@@ -306,9 +319,16 @@ def evaluate(args, log):
                 dec = dict(threshold=0.40, long_value=4, use_long_head=False)
             values = _apply(pred["p"], pred["s"], pred["l"], dec)
             met = official_score(pred["y"], values)
+            short_mask = pred["y"] <= 3
             row = dict(fold=name, candidate=label, threshold=dec["threshold"],
                        long_value=dec["long_value"], score=round(met["score"], 4),
                        segment_accuracy=round(met["segment_accuracy"], 4),
+                       short_as_long_rate=round(float(
+                           np.mean(values[short_mask] > 3)), 4)
+                       if short_mask.any() else None,
+                       long_as_short_rate=round(float(
+                           np.mean(values[~short_mask] <= 3)), 4)
+                       if (~short_mask).any() else None,
                        short_mae=round(met["short_mae"], 4)
                        if np.isfinite(met["short_mae"]) else None,
                        long_mae=round(met["long_mae"], 4)
@@ -363,6 +383,8 @@ def main():
     ap.add_argument("--folds", default="F1:2025-05-28,F2:2025-08-28,"
                                       "F3:2025-11-28")
     ap.add_argument("--pca", type=int, default=256)
+    ap.add_argument("--cfg-prefix", default="tm",
+                    help="candidate name prefix for the built heads")
     ap.add_argument("--build", action="store_true")
     ap.add_argument("--extend", action="store_true",
                     help="with --build: only train variants missing from an "

@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 11:21:39｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 12:55:21｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -90,7 +90,8 @@
 
 1. 小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + 累积 2）；
 2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；二阶实验：自训练头 `tm-v2-st`（α=0.3/r2）与概率/秩空间融合候选；
-3. 独立实现的 iTransformer 变体（`v3.itransformer`，variate-as-token，无时间 patch，其余训练协议相同）。
+3. 独立实现的 iTransformer 变体（`v3.itransformer`，variate-as-token，无时间 patch，其余训练协议相同）；
+4. （2026-10 神经网络研究线）第一轮 TabM + 时间调制（`v3.tabm_probe`，官方 `tabm` 包 + FiLM 调制，负结果）；第二轮 MantisV2 分类基础模型冻结特征（`v3.mantis_features`，F2 正向）；第三轮可学习滞后注意力网络（`v3.lagattn`，显式滞后互相关，v1 弱→v2 修复学习但仍未超基线）。
 
 | 窗口 | 模型 | XGB 配置 | 融合 w | 阈值 | 评分 | 分段准确率 | 短段 MAE | 长段 MAE | 内层范围 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -185,6 +186,48 @@
 | F2 | selected | dl+xgb | 0.5 | 0.3 | 61.68 | 0.6488 |
 | F3 | selected | dl+xgb | 0.5 | 0.25 | 55.33 | 0.5270 |
 
+### 神经网络研究线（2026-10：TabM / Mantis / Lag-Attention）
+
+#### 第一轮 TabM + 时间调制（负结果）
+
+| 窗口 | 候选 | 阈值 | 评分 | 分段准确率 | 短→长误判率 |
+|---|---|---|---|---|---|
+| F1 | tabm | 0.4 | 44.93 | 0.4504 | 0.0000 |
+| F1 | tabm-nomod | 0.4 | 44.75 | 0.4504 | 0.0000 |
+| F2 | tabm | 0.15 | 57.87 | 0.5901 | 0.0150 |
+| F2 | tabm-nomod | 0.15 | 60.23 | 0.6041 | 0.0327 |
+| F3 | tabm | 0.3 | 49.60 | 0.4374 | 0.0083 |
+| F3 | tabm-nomod | 0.2 | 50.43 | 0.4458 | 0.0302 |
+- TabM结论：F2 最佳 tabm-nomod 60.23 低于 同协议 GBDT 65.38；F3 最佳 tabm-nomod 50.43 低于 同协议 GBDT 59.56。
+
+#### 第二轮 MantisV2 冻结特征（F2 正向，F3 中性）
+
+| 窗口 | 最佳候选 | 评分 | 分段准确率 | 短→长误判率 |
+|---|---|---|---|---|
+| F2 | rank(gbdt-a0.3_r2_p0.4,mv2-v2-st)@0.5 | 66.00 | 0.7050 | 0.1692 |
+| F3 | gbdt-a0.3_r2_p0.4+mv2-v2-xgb@0.25 | 59.32 | 0.6100 | 0.2148 |
+- 内层协议选中：F2 mv2-v2-st 64.39；F3 rank(gbdt-a0.3_r2_p0.4,mv2-v2-st)@0.5 58.98
+- MantisV2结论：F2 最佳 rank(gbdt-a0.3_r2_p0.4,mv2-v2-st)@0.5 66.00 不低于 同协议 GBDT 65.38；F3 最佳 gbdt-a0.3_r2_p0.4+mv2-v2-xgb@0.25 59.32 低于 同协议 GBDT 59.56。
+
+#### 第三轮 lag-attention v1（弱结果，留档）
+
+| 窗口 | 选择范围 | 模型 | 融合 w | 阈值 | 评分 | 分段准确率 |
+|---|---|---|---|---|---|---|
+| F1 | unselected_default | dl | 0.0 | 0.4 | 41.90 | 0.5496 |
+| F2 | selected | dl+xgb | 0.5 | 0.15 | 64.13 | 0.6532 |
+| F3 | selected | dl+xgb | 0.75 | 0.15 | 58.44 | 0.6027 |
+- lag-attention结论：F2 最佳 dl+xgb@0.5 64.13 低于 同协议 GBDT 65.38；F3 最佳 dl+xgb@0.75 58.44 低于 同协议 GBDT 59.56。
+
+#### 第三轮 lag-attention v2（显式滞后互相关）
+
+| 窗口 | 选择范围 | 模型 | 融合 w | 阈值 | 评分 | 分段准确率 |
+|---|---|---|---|---|---|---|
+| F1 | unselected_default | dl | 0.0 | 0.4 | 43.90 | 0.5649 |
+| F2 | selected | dl+xgb | 0.25 | 0.2 | 62.66 | 0.6256 |
+| F3 | selected | dl+xgb | 0.25 | 0.3 | 56.68 | 0.5617 |
+- lag-attention结论：F2 最佳 dl+xgb@0.25 62.66 低于 同协议 GBDT 65.38；F3 最佳 dl+xgb@0.25 56.68 低于 同协议 GBDT 59.56。
+
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -231,6 +274,17 @@
 - 独立复现（默认系统临时目录）：pass=True, byte_identical=True, CSV SHA256=33c5f8361eada588bace7207217b747d593ffce861ba78d1140e01d24a17b1ba
 - CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass=True, byte_identical=True
 
+### 包 `final_mvrank`
+- 模式：因果；特征 316 列；origin=2026-02-28
+- 自训练：α=0.3，轮次=2
+- 决策：threshold=0.4，长段取值=4
+- 状态融合：w=0 scale=None floor=None
+- Time-MoE 秩融合（实验）：w=0.5，阈值=0.4（秩空间），长段取值=4；设计行本地回测 F1 55.43（acc 0.5982，秩阈值 0.4）；F2 66.00（acc 0.7050，秩阈值 0.35）；F3 58.98（acc 0.6015，秩阈值 0.35）；预测端随包携带构建期 TM 投影（CPU 可复现）
+- `runs_v3_nested/final_mvrank/submission/result.zip` SHA256=7e819218aa861a86cee6d2b121b463cf765963dd22f4f3759f7c4a34b425c18f
+- `runs_v3_nested/final_mvrank/submission/submission_code.zip` SHA256=efa3f0fb98dee1c1fdecc64d1a0b68b062782fc6d2caa186580f1179b737531e
+- 独立复现（默认系统临时目录）：pass=True, byte_identical=True, CSV SHA256=e73878372f0366b55739e646d37eeef570c97add1bcb633c21d75122daa06e45
+- CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass=True, byte_identical=True
+
 说明：状态转移融合经三个互不重叠外层窗检验不稳定（内层 F2 增益约 +2.7，F3 外层回落约 −0.84），因此主推 R4 家族基线包（α=0.3、2 轮、无融合）；融合包按嵌套选择规则生成供对照。Time-MoE 秩融合包为实验包：设计行在 F2/F3 两窗相对基线均为正（+0.96/+0.43 对现主选），但其权重/阈值的选择依据含外层窗事后信息，且分位阈值对基率漂移敏感，诚实评级为高风险。是否提交由用户决定。
 
 ## 5. 历史结果（exploratory，不用于本轮选参）
@@ -256,6 +310,18 @@
 | itrans-F3 | F3 | 55.3337 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
 | timemoe-F3 | F3 | 58.6058 | negative | inner-selected outer score 58.61 vs best same-protocol GBDT 59.55550764536046 (a0.3_r2_p0. |
 | tm-pooling-meanlast | F2 | 63.57 | negative | mean+last pooling worse than mean-only on F2 outer (65.59->63.57) and F1 AUC (0.661->0.650 |
+| mantis-F2 | F2 | 64.3921 | negative | inner-selected outer score 64.39 vs best same-protocol GBDT 65.38271218562237 (a0.1_r2_p0. |
+| mantis-F3 | F3 | 58.9775 | negative | inner-selected outer score 58.98 vs best same-protocol GBDT 59.55550764536046 (a0.3_r2_p0. |
+| lagattn-F1 | F1 | 41.9025 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| lagattn-F2 | F2 | 64.1259 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| lagattn-F3 | F3 | 58.4439 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| lagattn2-F1 | F1 | 43.8986 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| lagattn2-F2 | F2 | 62.6636 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| lagattn2-F3 | F3 | 56.6794 | negative | small DL probe; below GBDT baseline on F2/F3 alone and in fusion; AMP+accum, single model  |
+| tabm-F2 | F2 | 57.8703 | negative | TabM+time modulation phase-1 probe; outer 57.87 vs GBDT baseline (64.14/59.56); modulation |
+| tabm-F3 | F3 | 49.5957 | negative | TabM+time modulation phase-1 probe; outer 49.60 vs GBDT baseline (64.14/59.56); modulation |
+| tabm-nomod-F2 | F2 | 60.2313 | negative | TabM+time modulation phase-1 probe; outer 60.23 vs GBDT baseline (64.14/59.56); modulation |
+| tabm-nomod-F3 | F3 | 50.4349 | negative | TabM+time modulation phase-1 probe; outer 50.43 vs GBDT baseline (64.14/59.56); modulation |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 
