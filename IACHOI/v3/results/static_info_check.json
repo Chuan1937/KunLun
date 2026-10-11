@@ -1,0 +1,18 @@
+{
+  "date": "2026-10-11",
+  "note": "diagnostic: static well-group info association with the dense labels",
+  "since_convert_min_auc": 0.4974,
+  "since_convert_max_auc": 0.4974,
+  "median_days_since_convert": 763,
+  "convert_date_range": [
+    "2013-01-08",
+    "2024-01-11"
+  ],
+  "purpose_counts": {
+    "注汽井": 425,
+    "生产井": 115
+  },
+  "blocks": 2,
+  "cantons": 1,
+  "conclusion": "conversion dates are 1-13 years old and uncorrelated with the segment labels (AUC 0.497); static info is not a lever"
+}

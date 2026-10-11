@@ -712,6 +712,23 @@ def render_lag_search():
               "- 结论：决策规则已充分优化，**分数差距只能来自分类概率质量"
               "（AUC/acc）本身**；下一步建议转向井级（injector×producer 对）"
               "物理结构，而不是组级聚合。"]
+    wp = RESULTS / "well_pairs.json"
+    if wp.exists():
+        w = json.loads(wp.read_text(encoding="utf8"))
+        lines += ["",
+                  "**井对结构复核**（214 对；对间 lag IQR 均值 "
+                  f"{w['pair_stats']['mean_iqr']} 天，井对滞后内部高度一致）："]
+        for k, v in w.get("per_metric", {}).items():
+            lines.append(f"- 井对 {k}: acc={v.get('segment_accuracy')} "
+                         f"±3={v.get('within3')}")
+        b = w.get("group_baseline", {})
+        lines.append(f"- 组级基线: acc={b.get('segment_accuracy')} "
+                     f"±3={b.get('within3')} → **井对聚合无增益**。")
+    st = RESULTS / "static_info_check.json"
+    if st.exists():
+        s = json.loads(st.read_text(encoding="utf8"))
+        lines.append(f"- 静态信息（距转驱日期）AUC={s['since_convert_min_auc']}"
+                     f"（≈随机，转驱已 1–13 年）→ 非杠杆。")
     return "\n".join(lines)
 
 
