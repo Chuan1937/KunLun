@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 21:12:38｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 21:45:29｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -418,6 +418,21 @@ S_long  = 0.1 × max(0, 100 − 2 × MAE_long)
 - F3 cross-v2-st: score=59.3191 acc=0.6088 auc=0.6924
 - F3 rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25: score=59.9958 acc=0.6252 auc=0.7007
 - 容量扫描（F3）：base AUC 0.6924 → 最大 0.705（big 1600/8 mcw5），但决策分数不升反降（58.95 vs 59.16）→ **信息受限，非容量受限**；跨指标特征（35 维）亦无增益（F2 64.02/64.14、F3 59.32/59.56）。
+
+**全族穷举批（负/微弱）**：
+- recency-weighted XGB (tau=120d): noise-level (+0.12)
+- recency tau=60 / 240: worse/neutral
+- multiclass 5-bin standalone: worse standalone
+- quad = triple + mc5 (0.35/0.2/0.2/0.25): small positive both windows (oracle-threshold)
+- nested protocol with mc5 candidates: F3 +0.13 under selection; F2 selection noise
+- LightGBM 3-head: worse
+- CatBoost clf+short: worse
+- GRU raw-sequence (96x18) + v2: strongly negative
+- label-vs-raw cross-corr, lags -30..+30, 7 features: no linear signal at any lag
+- ridge distributed-lag profile (argmax/centroid): = majority baseline
+- trend extrapolation (slope x horizon): <= persistence in dense cutoffs
+- triple + persistence rank blend: worse
+- 结构性发现：dense-period persistence accuracy is 0.659-0.669 (last label baseline)；labels keep drifting after injection stops (G023: 3->2->0 with zero injection)；monthly label means vary wildly at similar injection activity (G053: Apr=1 vs Jan=39 with ~30 inj days)；labels look like a slowly drifting latent produced by a procedure using information not recoverable from the provided series
 
 | 项 | 状态 | 说明 |
 |----|------|------|

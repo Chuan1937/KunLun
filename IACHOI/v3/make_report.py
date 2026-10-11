@@ -751,6 +751,13 @@ def render_lag_search():
             f"（{best['name']}），但决策分数不升反降（{best['best_score']} vs "
             f"{base['best_score']}）→ **信息受限，非容量受限**；跨指标特征"
             f"（35 维）亦无增益（F2 64.02/64.14、F3 59.32/59.56）。")
+    ex = RESULTS / "r7_exhaustive_batch.json"
+    if ex.exists():
+        e = json.loads(ex.read_text(encoding="utf8"))
+        lines += ["", "**全族穷举批（负/微弱）**："]
+        for r in e["results"]:
+            lines.append(f"- {r['name']}: {r['verdict']}")
+        lines.append("- 结构性发现：" + "；".join(e["structural_findings"]))
     return "\n".join(lines)
 
 

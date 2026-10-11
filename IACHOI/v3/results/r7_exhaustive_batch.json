@@ -1,0 +1,87 @@
+{
+  "date": "2026-10-11",
+  "note": "R7 exhaustive batch: every remaining model family / mechanism family tested on F3 (screening) and F2/F3 (confirmation)",
+  "results": [
+    {
+      "name": "recency-weighted XGB (tau=120d)",
+      "f3_auc": 0.6951,
+      "f3_best": 59.06,
+      "verdict": "noise-level (+0.12)"
+    },
+    {
+      "name": "recency tau=60 / 240",
+      "f3_auc": 0.6815,
+      "f3_best": 59.03,
+      "verdict": "worse/neutral"
+    },
+    {
+      "name": "multiclass 5-bin standalone",
+      "f2_auc": 0.7662,
+      "f3_auc": 0.7006,
+      "f2_best": 64.77,
+      "f3_best": 59.25,
+      "verdict": "worse standalone"
+    },
+    {
+      "name": "quad = triple + mc5 (0.35/0.2/0.2/0.25)",
+      "f2_auc": 0.7721,
+      "f3_auc": 0.7034,
+      "f2_best": 66.32,
+      "f3_best": 60.42,
+      "verdict": "small positive both windows (oracle-threshold)"
+    },
+    {
+      "name": "nested protocol with mc5 candidates",
+      "f2_selected": "triple 65.91",
+      "f3_selected": "quad 60.13 vs triple 60.00",
+      "verdict": "F3 +0.13 under selection; F2 selection noise"
+    },
+    {
+      "name": "LightGBM 3-head",
+      "f3_auc": 0.6899,
+      "f3_best": 58.31,
+      "verdict": "worse"
+    },
+    {
+      "name": "CatBoost clf+short",
+      "f3_auc": 0.6847,
+      "f3_best": 58.46,
+      "verdict": "worse"
+    },
+    {
+      "name": "GRU raw-sequence (96x18) + v2",
+      "f3_auc": 0.5334,
+      "f3_best": 51.05,
+      "verdict": "strongly negative"
+    },
+    {
+      "name": "label-vs-raw cross-corr, lags -30..+30, 7 features",
+      "max_abs_mean_corr": 0.149,
+      "verdict": "no linear signal at any lag"
+    },
+    {
+      "name": "ridge distributed-lag profile (argmax/centroid)",
+      "best_seg_acc": 0.604,
+      "verdict": "= majority baseline"
+    },
+    {
+      "name": "trend extrapolation (slope x horizon)",
+      "best": 0.5395,
+      "persistence": 0.5395,
+      "verdict": "<= persistence in dense cutoffs"
+    },
+    {
+      "name": "triple + persistence rank blend",
+      "f2": 66.05,
+      "f3": 59.75,
+      "verdict": "worse"
+    }
+  ],
+  "structural_findings": [
+    "dense-period persistence accuracy is 0.659-0.669 (last label baseline)",
+    "labels keep drifting after injection stops (G023: 3->2->0 with zero injection)",
+    "monthly label means vary wildly at similar injection activity (G053: Apr=1 vs Jan=39 with ~30 inj days)",
+    "labels look like a slowly drifting latent produced by a procedure using information not recoverable from the provided series"
+  ],
+  "conclusion": "Only the multiclass-augmented quad shows a small consistent positive (+0.1..+0.4); everything else is neutral or negative. No high-baseline approach was found; the label generation remains unexplained by the provided data."
+}
