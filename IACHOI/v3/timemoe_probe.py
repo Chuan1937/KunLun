@@ -60,6 +60,17 @@ def _rank_blend(a, b, w, extra=None):
     return p
 
 
+def _rank_blend_multi(cands, parts):
+    """Rank-average blend over several candidates with given weights."""
+    from scipy.stats import rankdata
+    p = None
+    for key, w in parts:
+        a = np.asarray(cands[key]["p"], dtype=float)
+        r = rankdata(a) / len(a)
+        p = w * r if p is None else p + w * r
+    return np.clip(p, 0.001, 0.999)
+
+
 def _fusion_weights(base, addl):
     if (base, addl) in FINE_GRID_PAIRS:
         return FINE_WEIGHTS
@@ -246,6 +257,26 @@ def load_candidates(name, args):
             p=_rank_blend(out["gbdt-a0.3_r2_p0.4"]["p"],
                           out["tm-v2-xgb"]["p"], 0.5, extra=
                           (out["tm-v2-st"]["p"], 0.25)),
+            s=out["gbdt-a0.3_r2_p0.4"]["s"],
+            l=out["gbdt-a0.3_r2_p0.4"]["l"],
+            y=out["gbdt-a0.3_r2_p0.4"]["y"])
+    # joint FM-family rank blends (Time-MoE + Mantis) requested for the
+    # combined-design re-verification
+    fm_parts = [("gbdt-a0.3_r2_p0.4", 0.5), ("tm-v2-st", 0.25),
+                ("mv2-v2-st", 0.25)]
+    if all(k in out for k, _ in fm_parts):
+        label = "rank(" + ",".join(k for k, _ in fm_parts) + ")@0.5/0.25/0.25"
+        fused[label] = dict(
+            p=_rank_blend_multi(out, fm_parts),
+            s=out["gbdt-a0.3_r2_p0.4"]["s"],
+            l=out["gbdt-a0.3_r2_p0.4"]["l"],
+            y=out["gbdt-a0.3_r2_p0.4"]["y"])
+    fm_parts2 = [("gbdt-a0.3_r2_p0.4", 0.4), ("tm-v2-st", 0.3),
+                 ("mv2-v2-st", 0.3)]
+    if all(k in out for k, _ in fm_parts2):
+        label = "rank(" + ",".join(k for k, _ in fm_parts2) + ")@0.4/0.3/0.3"
+        fused[label] = dict(
+            p=_rank_blend_multi(out, fm_parts2),
             s=out["gbdt-a0.3_r2_p0.4"]["s"],
             l=out["gbdt-a0.3_r2_p0.4"]["l"],
             y=out["gbdt-a0.3_r2_p0.4"]["y"])

@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 12:55:21｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 15:40:10｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -91,7 +91,7 @@
 1. 小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + 累积 2）；
 2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；二阶实验：自训练头 `tm-v2-st`（α=0.3/r2）与概率/秩空间融合候选；
 3. 独立实现的 iTransformer 变体（`v3.itransformer`，variate-as-token，无时间 patch，其余训练协议相同）；
-4. （2026-10 神经网络研究线）第一轮 TabM + 时间调制（`v3.tabm_probe`，官方 `tabm` 包 + FiLM 调制，负结果）；第二轮 MantisV2 分类基础模型冻结特征（`v3.mantis_features`，F2 正向）；第三轮可学习滞后注意力网络（`v3.lagattn`，显式滞后互相关，v1 弱→v2 修复学习但仍未超基线）。
+4. （2026-10 神经网络研究线）第一轮 TabM + 时间调制（`v3.tabm_probe`，官方 `tabm` 包 + FiLM 调制，负结果）；第二轮 MantisV2 分类基础模型冻结特征（`v3.mantis_features`，F2 正向）；第三轮可学习滞后注意力网络（`v3.lagattn`，显式滞后互相关，v1 弱→v2 修复学习但仍未超基线）；第四轮 MMoE 五指标头 + 井组图聚合（`v3.mmoe_probe`，负结果）；第五轮 TimEE 上下文分类（`v3.timee_probe`，负结果）与 MantisV2 部分微调（`v3.mantis_ft`，负结果）。联合协议（71 候选）确认：冻结基础模型特征 + GBDT 秩融合为最优设计，Time-MoE+Mantis 三模型秩融合两窗均优于基线。
 
 | 窗口 | 模型 | XGB 配置 | 融合 w | 阈值 | 评分 | 分段准确率 | 短段 MAE | 长段 MAE | 内层范围 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -227,6 +227,27 @@
 | F3 | selected | dl+xgb | 0.25 | 0.3 | 56.68 | 0.5617 |
 - lag-attention结论：F2 最佳 dl+xgb@0.25 62.66 低于 同协议 GBDT 65.38；F3 最佳 dl+xgb@0.25 56.68 低于 同协议 GBDT 59.56。
 
+#### 第四轮 MMoE + 井组图 / 第五轮 TimEE / Mantis 微调（联合协议，71 候选）
+
+| 窗口 | 家族 | 候选 | 评分 | 分段准确率 | 短→长误判率 |
+|---|---|---|---|---|---|
+| F2 | MMoE+井组图 | mmoe | 62.58 | 0.6606 | 0.2317 |
+| F2 | MMoE+井组图 | mmoe-nopeer | 63.02 | 0.6598 | 0.1894 |
+| F2 | MMoE+井组图 | mlp-shared | 63.63 | 0.6587 | 0.1265 |
+| F3 | MMoE+井组图 | mmoe | 51.15 | 0.4878 | 0.2221 |
+| F3 | MMoE+井组图 | mmoe-nopeer | 51.09 | 0.4785 | 0.1296 |
+| F3 | MMoE+井组图 | mlp-shared | 51.82 | 0.4719 | 0.1112 |
+| F2 | TimEE 上下文 | timee-all | 52.47 | 0.5437 | 0.3828 |
+| F2 | TimEE 上下文 | timee-val | 57.86 | 0.5381 | 0.0000 |
+| F3 | TimEE 上下文 | timee-all | 50.82 | 0.4291 | 0.0000 |
+| F3 | TimEE 上下文 | timee-val | 50.82 | 0.4291 | 0.0000 |
+| F2 | Mantis 微调 | mantis-ft | 58.25 | 0.5629 | 0.0482 |
+| F2 | Mantis 微调 | mantis-head | 58.12 | 0.5581 | 0.0267 |
+| F3 | Mantis 微调 | mantis-ft | 48.91 | 0.4354 | 0.0255 |
+| F3 | Mantis 微调 | mantis-head | 49.60 | 0.4296 | 0.0000 |
+- 联合最优行（不参与选择）：F2 rank(gbdt-a0.3_r2_p0.4,mv2-v2-st)@0.5 66.00；F3 rank(gbdt-a0.3_r2_p0.4,tm-v2-st)@0.5 60.19
+- 结论：所有端到端神经网络（TabM/MMoE/TimEE/Mantis 微调/lag-attention）均低于同协议 GBDT 与“冻结基础模型特征+XGB 头”；最优设计为冻结特征（Mantis/Time-MoE）与 GBDT 的秩空间融合，见上表与联合协议 CSV。
+
 
 | 项 | 状态 | 说明 |
 |----|------|------|
@@ -322,6 +343,12 @@
 | tabm-F3 | F3 | 49.5957 | negative | TabM+time modulation phase-1 probe; outer 49.60 vs GBDT baseline (64.14/59.56); modulation |
 | tabm-nomod-F2 | F2 | 60.2313 | negative | TabM+time modulation phase-1 probe; outer 60.23 vs GBDT baseline (64.14/59.56); modulation |
 | tabm-nomod-F3 | F3 | 50.4349 | negative | TabM+time modulation phase-1 probe; outer 50.43 vs GBDT baseline (64.14/59.56); modulation |
+| mmoe-F2 | F2 | 62.5753 | negative | phase-4 MMoE + well-group peer aggregation; F3 collapse (acc~0.49); below frozen-feature+X |
+| mmoe-F3 | F3 | 51.1487 | negative | phase-4 MMoE + well-group peer aggregation; F3 collapse (acc~0.49); below frozen-feature+X |
+| timee-F2 | F2 | 57.8645 | negative | phase-2b TimEE ICL; near-majority predictions, far below baseline |
+| timee-F3 | F3 | 50.8158 | negative | phase-2b TimEE ICL; near-majority predictions, far below baseline |
+| mantis-ft-F2 | F2 | 58.2506 | negative | phase-2c partial fine-tune underperforms frozen features + XGB head (58.25 vs 65.0 on F2) |
+| mantis-ft-F3 | F3 | 48.9124 | negative | phase-2c partial fine-tune underperforms frozen features + XGB head (58.25 vs 65.0 on F2) |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

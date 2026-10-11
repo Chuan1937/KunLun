@@ -62,7 +62,7 @@
 1. 小型 patch 化双流 Transformer（`v3.dl_probe`，PatchTST 风格 8 天 patch + 双流编码器，因果 96 天窗口，batch 64 + 累积 2）；
 2. Time-MoE-50M（`Maple728/TimeMoE-50M`，113M 参数含 MoE）冻结隐藏态特征（`v3.timemoe_features`）+ 下游头部（XGB / 线性探针，`v3.timemoe_probe`）；二阶实验：自训练头 `tm-v2-st`（α=0.3/r2）与概率/秩空间融合候选；
 3. 独立实现的 iTransformer 变体（`v3.itransformer`，variate-as-token，无时间 patch，其余训练协议相同）；
-4. （2026-10 神经网络研究线）第一轮 TabM + 时间调制（`v3.tabm_probe`，官方 `tabm` 包 + FiLM 调制，负结果）；第二轮 MantisV2 分类基础模型冻结特征（`v3.mantis_features`，F2 正向）；第三轮可学习滞后注意力网络（`v3.lagattn`，显式滞后互相关，v1 弱→v2 修复学习但仍未超基线）。
+4. （2026-10 神经网络研究线）第一轮 TabM + 时间调制（`v3.tabm_probe`，官方 `tabm` 包 + FiLM 调制，负结果）；第二轮 MantisV2 分类基础模型冻结特征（`v3.mantis_features`，F2 正向）；第三轮可学习滞后注意力网络（`v3.lagattn`，显式滞后互相关，v1 弱→v2 修复学习但仍未超基线）；第四轮 MMoE 五指标头 + 井组图聚合（`v3.mmoe_probe`，负结果）；第五轮 TimEE 上下文分类（`v3.timee_probe`，负结果）与 MantisV2 部分微调（`v3.mantis_ft`，负结果）。联合协议（71 候选）确认：冻结基础模型特征 + GBDT 秩融合为最优设计，Time-MoE+Mantis 三模型秩融合两窗均优于基线。
 
 {{DL_TABLE}}
 

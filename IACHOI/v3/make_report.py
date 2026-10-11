@@ -266,6 +266,45 @@ def render_nn_phase(nested_dir):
         if line:
             lines.append(line)
         lines.append("")
+    # --- joint protocol (all families, phase 4/5) ---
+    j2 = parent / "joint2" / "joint2_eval.json"
+    if j2.exists():
+        d = json.loads(j2.read_text(encoding="utf8"))
+        rows = d["rows"]
+        groups = {"MMoE+井组图": ("mmoe", "mmoe-nopeer", "mlp-shared"),
+                  "TimEE 上下文": ("timee-all", "timee-val"),
+                  "Mantis 微调": ("mantis-ft", "mantis-head")}
+        table = []
+        for label, keys in groups.items():
+            for fold in ("F2", "F3"):
+                for r in rows:
+                    if r["fold"] == fold and r["candidate"] in keys:
+                        table.append([
+                            fold, label, r["candidate"], f"{r['score']:.2f}",
+                            f"{r['segment_accuracy']:.4f}",
+                            f"{r['short_as_long_rate']:.4f}"
+                            if r.get("short_as_long_rate") is not None
+                            else "-"])
+        lines.append("#### 第四轮 MMoE + 井组图 / 第五轮 TimEE / Mantis 微调"
+                     "（联合协议，71 候选）")
+        lines.append("")
+        lines.append(md_table(["窗口", "家族", "候选", "评分", "分段准确率",
+                               "短→长误判率"], table))
+        best_joint = {}
+        for fold in ("F2", "F3"):
+            cand = [r for r in rows if r["fold"] == fold
+                    and r.get("inner")]
+            if cand:
+                b = max(cand, key=lambda r: r["score"])
+                best_joint[fold] = (b["candidate"], b["score"])
+        if best_joint:
+            lines.append("- 联合最优行（不参与选择）：" + "；".join(
+                f"{k} {v[0]} {v[1]:.2f}" for k, v in best_joint.items()))
+        lines.append("- 结论：所有端到端神经网络（TabM/MMoE/TimEE/Mantis "
+                     "微调/lag-attention）均低于同协议 GBDT 与“冻结基础模型特征"
+                     "+XGB 头”；最优设计为冻结特征（Mantis/Time-MoE）与 GBDT "
+                     "的秩空间融合，见上表与联合协议 CSV。")
+        lines.append("")
     if not lines:
         return "_本轮未运行神经网络研究线_"
     return "\n".join(lines)
