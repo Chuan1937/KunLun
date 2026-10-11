@@ -223,6 +223,19 @@ def rank_blend(p_a, p_b, weight):
     return np.clip((1.0 - w) * a + w * b, 0.001, 0.999)
 
 
+def rank_blend_multi(probs, weights):
+    """Rank-space blend of several probability vectors (weights normalized)."""
+    total = float(sum(weights))
+    if total <= 0:
+        raise ValueError("weights must sum to a positive value")
+    p = None
+    for arr, w in zip(probs, weights):
+        r = _average_ranks(arr) / len(np.asarray(arr))
+        term = (float(w) / total) * r
+        p = term if p is None else p + term
+    return np.clip(p, 0.001, 0.999)
+
+
 def infer_test(data_dir, work):
     """Shared inference core; returns (template, values, extras)."""
     ds = read_dataset(data_dir, need_test=True)
@@ -275,7 +288,34 @@ def infer_test(data_dir, work):
               flush=True)
     tm = meta.get("tm_blend") or {}
     p_tm = None
-    if tm.get("weight"):
+    components = tm.get("components")
+    if components:
+        probs = [p]
+        weights = [float(tm.get("weight", 0.5))]
+        p_tm = {}
+        for comp in components:
+            proj = np.load(work / comp["projection_file"], allow_pickle=False)
+            z = np.asarray(proj["z"], dtype=np.float32)
+            xv_tm = pd.concat(
+                [xv.reset_index(drop=True),
+                 pd.DataFrame(z, columns=[f"tm{i}"
+                                          for i in range(z.shape[1])])],
+                axis=1)
+            prefix = comp.get("booster_prefix", "tm")
+            ps_tm = []
+            for seed in comp.get("seeds", tm["seeds"]):
+                booster = _load_booster(
+                    work / "models" / f"{prefix}_clf_{seed}.ubj")
+                ps_tm.append(_booster_predict(booster, xv_tm))
+            pc = np.clip(np.mean(ps_tm, axis=0), 0.001, 0.999)
+            p_tm[comp["name"]] = pc
+            probs.append(pc)
+            weights.append(float(comp["weight"]))
+        p = rank_blend_multi(probs, weights)
+        print(f"[final] multi rank blend {weights} "
+              f"components={[c['name'] for c in components]} rows={len(p)}",
+              flush=True)
+    elif tm.get("weight"):
         proj = np.load(work / tm["projection_file"], allow_pickle=False)
         z = np.asarray(proj["z"], dtype=np.float32)
         xv_tm = pd.concat(
@@ -371,9 +411,12 @@ def pack(args):
             model_files += sorted((work / "models").glob("hazard_meta.json"))
         for f in model_files:
             z.write(f, arcname="models/" + f.name)
-        if (meta.get("tm_blend") or {}).get("weight"):
-            for f in sorted((work / "models").glob("tm_projection_*.npz")):
-                z.write(f, arcname="models/" + f.name)
+        if ((meta.get("tm_blend") or {}).get("weight")
+                or (meta.get("tm_blend") or {}).get("components")):
+            for pattern in ("tm_projection_*.npz", "tm_proj_*.npz",
+                            "mv_proj_*.npz"):
+                for f in sorted((work / "models").glob(pattern)):
+                    z.write(f, arcname="models/" + f.name)
             for name in ("tm_meta.json", "tm_pca.json"):
                 extra = work / name
                 if extra.exists():

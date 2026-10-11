@@ -59,14 +59,20 @@ def render_readme(meta, verification=None, nested=None):
     else:
         lines.append("- 状态转移融合：无")
     tm = meta.get("tm_blend") or {}
-    if tm.get("weight"):
-        lines.append(f"- Time-MoE 秩融合：w={tm.get('weight')}（秩空间凸组合，"
-                     f"中立权重 0.5），分位阈值={tm.get('threshold')}，"
-                     f"长段取值={tm.get('long_value')}；TM 头 α={tm.get('alpha')}"
-                     f"/轮次={tm.get('rounds')}，PCA={tm.get('pca', {}).get('pca')} "
-                     f"维（解释率 {tm.get('pca', {}).get('explained', 0):.3f}）")
+    if tm.get("weight") or tm.get("components"):
+        comps = tm.get("components") or []
+        comp_txt = "，".join(f"{c.get('name')}(w={c.get('weight')})"
+                             for c in comps) if comps else "单模型"
+        lines.append(f"- 基础模型秩融合：GBDT 权重 {tm.get('weight')}；组件 "
+                     f"{comp_txt}；分位阈值={tm.get('threshold')}，"
+                     f"长段取值={tm.get('long_value')}")
+        if not comps:
+            lines.append(
+                f"- TM 头 α={tm.get('alpha')}/轮次={tm.get('rounds')}，"
+                f"PCA={tm.get('pca', {}).get('pca')} 维（解释率 "
+                f"{tm.get('pca', {}).get('explained', 0):.3f}）")
         lines.append("- 预测端依赖：仅 numpy/pandas/scikit-learn/xgboost；"
-                     "Time-MoE 投影为构建期预计算（由官方 data/ 原始序列确定性"
+                     "基础模型投影为构建期预计算（由官方 data/ 原始序列确定性"
                      "导出），随包发布，无需评测服务器运行基础模型。")
         for fold, ev in sorted((tm.get("nested_evidence") or {}).items()):
             lines.append(
