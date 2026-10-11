@@ -58,9 +58,25 @@ def render_readme(meta, verification=None, nested=None):
                      f"floor={fusion.get('floor')}")
     else:
         lines.append("- 状态转移融合：无")
+    tm = meta.get("tm_blend") or {}
+    if tm.get("weight"):
+        lines.append(f"- Time-MoE 秩融合：w={tm.get('weight')}（秩空间凸组合，"
+                     f"中立权重 0.5），分位阈值={tm.get('threshold')}，"
+                     f"长段取值={tm.get('long_value')}；TM 头 α={tm.get('alpha')}"
+                     f"/轮次={tm.get('rounds')}，PCA={tm.get('pca', {}).get('pca')} "
+                     f"维（解释率 {tm.get('pca', {}).get('explained', 0):.3f}）")
+        lines.append("- 预测端依赖：仅 numpy/pandas/scikit-learn/xgboost；"
+                     "Time-MoE 投影为构建期预计算（由官方 data/ 原始序列确定性"
+                     "导出），随包发布，无需评测服务器运行基础模型。")
+        for fold, ev in sorted((tm.get("nested_evidence") or {}).items()):
+            lines.append(
+                f"- 本地回测（该设计行，嵌套协议）：窗口 {fold} "
+                f"score={ev.get('score'):.2f}，acc={ev.get('segment_accuracy'):.4f}"
+                f"，秩阈值={ev.get('threshold')}（内层 {ev.get('inner')}）")
     lines.append(f"- 决策规则：threshold={dec.get('threshold')}，"
                  f"长段取值={dec.get('long_value')}"
-                 f"{'（回归长值）' if dec.get('use_long_head') else '（常数）'}")
+                 f"{'（回归长值）' if dec.get('use_long_head') else '（常数）'}"
+                 f"{'（秩空间阈值）' if tm.get('weight') else ''}")
     lines.append("")
     lines.append("## 方法简介")
     lines.append("1. 读取官方 `data/`（train + test 全部 CSV）；隐藏标签一律不使用；"

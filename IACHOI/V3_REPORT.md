@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-10 23:02:02｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 11:21:39｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -220,7 +220,18 @@
 - 独立复现（默认系统临时目录）：pass=True, byte_identical=True, CSV SHA256=7c7d0bf35c8793d263451d49d900fd1837104f0d8eed4aaf21865e4bcb06c0a3
 - CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass=True, byte_identical=True
 
-说明：状态转移融合经三个互不重叠外层窗检验不稳定（内层 F2 增益约 +2.7，F3 外层回落约 −0.84），因此主推 R4 家族基线包（α=0.3、2 轮、无融合）；融合包按嵌套选择规则生成供对照。是否提交由用户决定。
+### 包 `final_tmrank`
+- 模式：因果；特征 316 列；origin=2026-02-28
+- 自训练：α=0.3，轮次=2
+- 决策：threshold=0.4，长段取值=4
+- 状态融合：w=0 scale=None floor=None
+- Time-MoE 秩融合（实验）：w=0.5，阈值=0.4（秩空间），长段取值=4；设计行本地回测 F1 55.11（acc 0.5968，秩阈值 0.4）；F2 64.08（acc 0.7092，秩阈值 0.5）；F3 60.19（acc 0.6276，秩阈值 0.4）；预测端随包携带构建期 TM 投影（CPU 可复现）
+- `runs_v3_nested/final_tmrank/submission/result.zip` SHA256=a06b13b97f0da00a11498a3d334da1098892e391880ac2c71602ac2b8652f864
+- `runs_v3_nested/final_tmrank/submission/submission_code.zip` SHA256=b7323ec92d015b6ed17468c79703b4ebedc66477857429328d658d07890ce10d
+- 独立复现（默认系统临时目录）：pass=True, byte_identical=True, CSV SHA256=33c5f8361eada588bace7207217b747d593ffce861ba78d1140e01d24a17b1ba
+- CPU 回退复现（CUDA_VISIBLE_DEVICES=''）：pass=True, byte_identical=True
+
+说明：状态转移融合经三个互不重叠外层窗检验不稳定（内层 F2 增益约 +2.7，F3 外层回落约 −0.84），因此主推 R4 家族基线包（α=0.3、2 轮、无融合）；融合包按嵌套选择规则生成供对照。Time-MoE 秩融合包为实验包：设计行在 F2/F3 两窗相对基线均为正（+0.96/+0.43 对现主选），但其权重/阈值的选择依据含外层窗事后信息，且分位阈值对基率漂移敏感，诚实评级为高风险。是否提交由用户决定。
 
 ## 5. 历史结果（exploratory，不用于本轮选参）
 

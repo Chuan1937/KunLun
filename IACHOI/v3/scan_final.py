@@ -1,7 +1,8 @@
 """P6: train the final lag-scan GBDT on usable labels and predict the test set.
 
 Usage:
-  python -m v3.scan_final train   --data-dir ./data --work-dir runs_final --seeds 42 52 62
+  python -m v3.scan_final train --data-dir ./data --work-dir runs_final \\
+      --seeds 42 52 62
   python -m v3.scan_final predict --data-dir ./data --work-dir runs_final
   python -m v3.scan_final pack    --work-dir runs_final
 
@@ -198,6 +199,30 @@ def _load_heads(work, seeds):
     return bundles
 
 
+def _average_ranks(values):
+    """Average ranks (scipy.stats.rankdata-compatible), numpy-only."""
+    a = np.asarray(values, dtype=np.float64)
+    n = len(a)
+    order = np.argsort(a, kind="mergesort")
+    inv = np.empty(n, dtype=np.int64)
+    inv[order] = np.arange(n)
+    sorted_a = a[order]
+    obs = np.ones(n, dtype=bool)
+    obs[1:] = sorted_a[1:] != sorted_a[:-1]
+    dense = obs.cumsum()[inv]
+    # count includes the leading 0 so count[dense-1] works for dense==0
+    count = np.r_[0, np.nonzero(obs)[0], n]
+    return 0.5 * (count[dense + 1] + count[dense] + 1)
+
+
+def rank_blend(p_a, p_b, weight):
+    """Rank-space convex blend within one prediction window."""
+    w = float(weight)
+    a = _average_ranks(p_a) / len(np.asarray(p_a))
+    b = _average_ranks(p_b) / len(np.asarray(p_b))
+    return np.clip((1.0 - w) * a + w * b, 0.001, 0.999)
+
+
 def infer_test(data_dir, work):
     """Shared inference core; returns (template, values, extras)."""
     ds = read_dataset(data_dir, need_test=True)
@@ -248,6 +273,23 @@ def infer_test(data_dir, work):
         print(f"[final] state fusion w={fusion['weight']} "
               f"scale={fusion.get('scale')} floor={fusion.get('floor')}",
               flush=True)
+    tm = meta.get("tm_blend") or {}
+    p_tm = None
+    if tm.get("weight"):
+        proj = np.load(work / tm["projection_file"], allow_pickle=False)
+        z = np.asarray(proj["z"], dtype=np.float32)
+        xv_tm = pd.concat(
+            [xv.reset_index(drop=True),
+             pd.DataFrame(z, columns=[f"tm{i}" for i in range(z.shape[1])])],
+            axis=1)
+        ps_tm = []
+        for seed in tm["seeds"]:
+            booster = _load_booster(work / "models" / f"tm_clf_{seed}.ubj")
+            ps_tm.append(_booster_predict(booster, xv_tm))
+        p_tm = np.clip(np.mean(ps_tm, axis=0), 0.001, 0.999)
+        p = rank_blend(p, p_tm, float(tm["weight"]))
+        print(f"[final] tm rank blend w={tm['weight']} "
+              f"projection={tm['projection_file']} rows={len(p)}", flush=True)
     dec = meta["decision"] if meta["decision"] else None
     if isinstance(dec, dict) and "scan3" in dec:
         dec = dec["scan3"]
@@ -262,6 +304,7 @@ def infer_test(data_dir, work):
     if len(values) != 11020:
         raise ValueError(f"Expected 11020 predictions, got {len(values)}")
     extras = dict(p_short=p, pred_short=s, pred_long=long_pred, p_state=p_state,
+                  p_tm=p_tm,
                   groups=q.WELL_GROUP_NAME.to_numpy(),
                   dates=q.PROD_DATE.to_numpy(dtype=str),
                   indicators=q.PROD_INDICATOR.to_numpy())
@@ -328,6 +371,14 @@ def pack(args):
             model_files += sorted((work / "models").glob("hazard_meta.json"))
         for f in model_files:
             z.write(f, arcname="models/" + f.name)
+        if (meta.get("tm_blend") or {}).get("weight"):
+            for f in sorted((work / "models").glob("tm_projection_*.npz")):
+                z.write(f, arcname="models/" + f.name)
+            for name in ("tm_meta.json", "tm_pca.json"):
+                extra = work / name
+                if extra.exists():
+                    z.write(extra, arcname=name)
+            z.write(root / "v3" / "tm_final.py", arcname="v3/tm_final.py")
     print("[final] packed", out / "submission_code.zip", flush=True)
 
 

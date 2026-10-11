@@ -347,8 +347,22 @@ def render_submission(final_dirs, nested):
                          f"长段取值={dec.get('long_value')}")
         lines.append(f"- 状态融合：w={fusion.get('weight', 0)} "
                      f"scale={fusion.get('scale')} floor={fusion.get('floor')}")
+        tm = meta.get("tm_blend") or {}
+        if tm.get("weight"):
+            ev = tm.get("nested_evidence") or {}
+            ev_txt = "；".join(
+                f"{k} {v.get('score'):.2f}（acc {v.get('segment_accuracy'):.4f}，"
+                f"秩阈值 {v.get('threshold')}）"
+                for k, v in sorted(ev.items()))
+            lines.append(
+                f"- Time-MoE 秩融合（实验）：w={tm.get('weight')}，"
+                f"阈值={tm.get('threshold')}（秩空间），"
+                f"长段取值={tm.get('long_value')}；设计行本地回测 {ev_txt}；"
+                "预测端随包携带构建期 TM 投影（CPU 可复现）")
         cfg = _config_key_from_meta(meta)
-        if (meta.get("state_fusion") or {}).get("weight"):
+        if tm.get("weight"):
+            diag, note = None, ""
+        elif (meta.get("state_fusion") or {}).get("weight"):
             diag = last.get("score") if last.get("config") == cfg else None
             note = "（含状态融合，来自外层窗主结果）"
         else:
@@ -373,7 +387,10 @@ def render_submission(final_dirs, nested):
     lines.append("说明：状态转移融合经三个互不重叠外层窗检验不稳定"
                  "（内层 F2 增益约 +2.7，F3 外层回落约 −0.84），"
                  "因此主推 R4 家族基线包（α=0.3、2 轮、无融合）；"
-                 "融合包按嵌套选择规则生成供对照。是否提交由用户决定。")
+                 "融合包按嵌套选择规则生成供对照。Time-MoE 秩融合包为实验包："
+                 "设计行在 F2/F3 两窗相对基线均为正（+0.96/+0.43 对现主选），"
+                 "但其权重/阈值的选择依据含外层窗事后信息，且分位阈值对基率漂移"
+                 "敏感，诚实评级为高风险。是否提交由用户决定。")
     return "\n".join(lines)
 
 
