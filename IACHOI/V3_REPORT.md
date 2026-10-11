@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 20:28:57｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-11 21:12:38｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -410,6 +410,15 @@ S_long  = 0.1 × max(0, 100 − 2 × MAE_long)
 - 组级基线: acc=0.5868 ±3=0.2203 → **井对聚合无增益**。
 - 静态信息（距转驱日期）AUC=0.4974（≈随机，转驱已 1–13 年）→ 非杠杆。
 
+**建模侧实验（负结果）**：
+- F2 gbdt-a0.3_r2_p0.4: score=64.1413 acc=0.6493 auc=0.7654
+- F2 cross-v2-st: score=64.0165 acc=0.6497 auc=0.7638
+- F2 rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25: score=65.9122 acc=0.713 auc=0.7692
+- F3 gbdt-a0.3_r2_p0.4: score=59.5555 acc=0.6182 auc=0.6969
+- F3 cross-v2-st: score=59.3191 acc=0.6088 auc=0.6924
+- F3 rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25: score=59.9958 acc=0.6252 auc=0.7007
+- 容量扫描（F3）：base AUC 0.6924 → 最大 0.705（big 1600/8 mcw5），但决策分数不升反降（58.95 vs 59.16）→ **信息受限，非容量受限**；跨指标特征（35 维）亦无增益（F2 64.02/64.14、F3 59.32/59.56）。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -522,6 +531,8 @@ S_long  = 0.1 × max(0, 100 − 2 × MAE_long)
 | mantis-ft-F2 | F2 | 58.2506 | negative | phase-2c partial fine-tune underperforms frozen features + XGB head (58.25 vs 65.0 on F2) |
 | mantis-ft-F3 | F3 | 48.9124 | negative | phase-2c partial fine-tune underperforms frozen features + XGB head (58.25 vs 65.0 on F2) |
 | r7a-retrieval-metric-head | F1,F2,F3 | - | negative | R7-A negative: retrieval AUC F2 0.63-0.66 / F3 0.54-0.58 vs GBDT 0.77/0.70; ret-fm F2 58.3 |
+| r7-crossind-features | F1,F2,F3 | F2 64.02 / F3 59.32 | negative | Cross-indicator features add nothing: cross-v2-st vs gbdt F2 64.02/64.14 (AUC 0.7638/0.765 |
+| r7-capacity-sweep | F3 | 59.16-59.44 (best variants) | negative | Capacity saturated: best AUC 0.7050 (+0.013 vs base 0.6924) but decision score does not im |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

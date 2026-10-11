@@ -729,6 +729,28 @@ def render_lag_search():
         s = json.loads(st.read_text(encoding="utf8"))
         lines.append(f"- 静态信息（距转驱日期）AUC={s['since_convert_min_auc']}"
                      f"（≈随机，转驱已 1–13 年）→ 非杠杆。")
+    ci = RESULTS / "crossind_eval.json"
+    if ci.exists():
+        d = json.loads(ci.read_text(encoding="utf8"))
+        lines += ["", "**建模侧实验（负结果）**："]
+        want = ("gbdt-a0.3_r2_p0.4", "cross-v2-st",
+                "rank(gbdt,tm-v2-st,mv2-v2-st)@0.5/0.25/0.25")
+        for fold in ("F2", "F3"):
+            for r in d["rows"]:
+                if r["fold"] == fold and r["candidate"] in want:
+                    lines.append(
+                        f"- {fold} {r['candidate']}: score={r['score']} "
+                        f"acc={r['segment_accuracy']} auc={r['auc']}")
+    cs = RESULTS / "capacity_sweep.json"
+    if cs.exists():
+        s = json.loads(cs.read_text(encoding="utf8"))
+        base = s["variants"][0]
+        best = max(s["variants"], key=lambda v: v["auc"])
+        lines.append(
+            f"- 容量扫描（F3）：base AUC {base['auc']} → 最大 {best['auc']}"
+            f"（{best['name']}），但决策分数不升反降（{best['best_score']} vs "
+            f"{base['best_score']}）→ **信息受限，非容量受限**；跨指标特征"
+            f"（35 维）亦无增益（F2 64.02/64.14、F3 59.32/59.56）。")
     return "\n".join(lines)
 
 
