@@ -50,6 +50,53 @@ def load_source(src: Path, fold: str):
     return out, y, meta
 
 
+def merge_fold(sources, fold):
+    """Merge one fold with strict cross-source row-alignment checks.
+
+    Every source must carry the same label rows in the same order; sources
+    that also carry (group, date, indicator) metadata must agree element-wise.
+    A mismatch raises instead of producing a silently misaligned joint file
+    (R7 engineering audit: row order from different data sources must never
+    create fake fusion gains).
+    """
+    merged, y, meta = {}, None, {}
+    y_src = None
+    for src in sources:
+        src_path = Path(src)
+        if not src_path.exists():
+            continue
+        part, y_part, meta_part = load_source(src_path, fold)
+        if y_part is None:
+            if part:
+                raise ValueError(
+                    f"{src_path}/{fold}: candidate predictions without labels")
+            continue
+        if y is None:
+            y, y_src = y_part, str(src_path)
+        elif len(y_part) != len(y) or not np.array_equal(y_part, y):
+            raise ValueError(
+                f"{src_path}/{fold}: label rows differ from {y_src}; "
+                "refusing to merge misaligned predictions")
+        for key, arr in meta_part.items():
+            cur = np.asarray(arr)
+            if key in meta:
+                prev = np.asarray(meta[key])
+                if prev.shape != cur.shape or not np.array_equal(prev, cur):
+                    raise ValueError(
+                        f"{src_path}/{fold}: {key} rows differ from "
+                        f"{y_src}; refusing to merge misaligned predictions")
+            else:
+                meta[key] = arr
+        for cfg, tags in part.items():
+            for t, arr in tags.items():
+                if len(arr) != len(y):
+                    raise ValueError(
+                        f"{src_path}/{fold}: cfg|{cfg}|{t} length {len(arr)} "
+                        f"!= label rows {len(y)}")
+        merged.update(part)
+    return merged, y, meta
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="runs_v3_nested/joint")
@@ -58,17 +105,7 @@ def main():
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     for fold in FOLDS:
-        merged, y, meta = {}, None, {}
-        for src in args.sources:
-            src_path = Path(src)
-            if not src_path.exists():
-                continue
-            part, y_part, meta_part = load_source(src_path, fold)
-            merged.update(part)
-            if y is None and y_part is not None:
-                y = y_part
-            if not meta and meta_part:
-                meta = meta_part
+        merged, y, meta = merge_fold(args.sources, fold)
         if y is None:
             print(f"[merge] {fold}: no source found, skipped")
             continue

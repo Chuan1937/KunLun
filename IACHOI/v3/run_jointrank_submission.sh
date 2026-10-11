@@ -34,6 +34,9 @@ cp runs_v3_nested/final_mvrank/models/tm_projection_train.npz \
 cp runs_v3_nested/final_mvrank/models/tm_projection_test.npz \
    "$WORK/models/mv_proj_test.npz"
 
+echo "=== Stage 1b: stamp projections (row keys + dataset fingerprints) ==="
+$PY -m v3.projection_audit --work-dir "$WORK" --data-dir ./data
+
 echo "=== Stage 2: assemble model_meta.json (components + evidence) ==="
 $PY - <<'EOF'
 import json

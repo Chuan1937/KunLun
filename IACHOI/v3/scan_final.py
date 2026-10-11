@@ -26,6 +26,7 @@ import pandas as pd
 from features import read_dataset, attach_history, build_all_signals
 from scoring import threshold_actions, threshold_decision
 from v3.data import SignalStore
+from v3.projection_audit import verify_projection
 from v3.scan import (build_features, feature_matrix, fit_xgb_heads,
                      predict_xgb_heads, fit_xgb_multiclass)
 
@@ -294,8 +295,7 @@ def infer_test(data_dir, work):
         weights = [float(tm.get("weight", 0.5))]
         p_tm = {}
         for comp in components:
-            proj = np.load(work / comp["projection_file"], allow_pickle=False)
-            z = np.asarray(proj["z"], dtype=np.float32)
+            z = verify_projection(work / comp["projection_file"], q, data_dir)
             xv_tm = pd.concat(
                 [xv.reset_index(drop=True),
                  pd.DataFrame(z, columns=[f"tm{i}"
@@ -316,8 +316,7 @@ def infer_test(data_dir, work):
               f"components={[c['name'] for c in components]} rows={len(p)}",
               flush=True)
     elif tm.get("weight"):
-        proj = np.load(work / tm["projection_file"], allow_pickle=False)
-        z = np.asarray(proj["z"], dtype=np.float32)
+        z = verify_projection(work / tm["projection_file"], q, data_dir)
         xv_tm = pd.concat(
             [xv.reset_index(drop=True),
              pd.DataFrame(z, columns=[f"tm{i}" for i in range(z.shape[1])])],
@@ -400,7 +399,8 @@ def pack(args):
         for name in ("features.py", "scoring.py"):
             z.write(root / name, arcname=name)
         z.write(root / "v3" / "requirements-scan.txt", arcname="requirements.txt")
-        names = ["__init__.py", "data.py", "scan.py", "scan_final.py"]
+        names = ["__init__.py", "data.py", "scan.py", "scan_final.py",
+                 "projection_audit.py"]
         if (meta.get("state_fusion") or {}).get("weight"):
             names.append("state_transition.py")
         for name in names:

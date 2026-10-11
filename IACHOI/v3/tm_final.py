@@ -101,6 +101,11 @@ def extract(args):
     zte = pca.transform(zte).astype(np.float16)
     np.savez_compressed(work / "models" / "tm_projection_train.npz", z=ztr)
     np.savez_compressed(work / "models" / "tm_projection_test.npz", z=zte)
+    from v3.projection_audit import stamp_projection
+    stamp_projection(work / "models" / "tm_projection_train.npz", qtrain,
+                     args.data_dir)
+    stamp_projection(work / "models" / "tm_projection_test.npz", qtest,
+                     args.data_dir)
     (work / "tm_pca.json").write_text(json.dumps(dict(
         origin=str(origin.date()), pca=int(ztr.shape[1]),
         feature_dim=int(ftrain.shape[1]),
@@ -132,8 +137,11 @@ def head(args):
     xv = _design(raw_test, signals, norm, qtest, horizon=args.horizon,
                  allow_future=False, labels=labels, with_v2=True)
     xv = xv.reindex(columns=list(xt.columns))
-    ztr = np.load(work / "models" / "tm_projection_train.npz")["z"]
-    zte = np.load(work / "models" / "tm_projection_test.npz")["z"]
+    from v3.projection_audit import verify_projection
+    ztr = verify_projection(work / "models" / "tm_projection_train.npz",
+                            qtrain, args.data_dir)
+    zte = verify_projection(work / "models" / "tm_projection_test.npz",
+                            qtest, args.data_dir)
     cols = [f"tm{i}" for i in range(ztr.shape[1])]
     xtd = pd.concat([xt.reset_index(drop=True),
                      pd.DataFrame(ztr.astype(np.float32), columns=cols)],
