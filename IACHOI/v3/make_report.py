@@ -631,6 +631,47 @@ def render_retrieval():
     return "\n".join(lines)
 
 
+def render_label_mech():
+    """R7-B/C label-mechanism and observability diagnostics."""
+    path = RESULTS / "label_mechanism.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.label_mechanism`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    s = d["sampling"]
+    o = d["observability"]
+    e = d["events"]
+    lines = [f"R7-B/C 标签机制诊断（因果计算；诊断专用）：密集日频期 "
+             f"**{s['dense_start']}** 起（此前为稀疏快照/半密集/稀疏阶段）；"
+             "F3 窗口是唯一覆盖密集期的外层窗，最终模型训练到 2026-02-28 "
+             "包含约 2 个月密集期标签（任何回测窗都没有），可解释平台 62 > "
+             "F3 本地 60.0。", "",
+             "| 纯物理估计器（密集期） | 分段准确率 | ±3 命中 | 边际AUC |",
+             "|------------------------|-----------|--------|---------|"]
+    for name, v in o["dense_variants"].items():
+        lines.append(f"| {name} | {v['segment_accuracy']} | "
+                     f"{v['argmax_within3']} | {v['margin_auc']} |")
+    lines += ["",
+              f"- 密集期段切换率 {d['switches']['overall']['segment_switch_rate']}"
+              f"（运行长度中位数 {d['switches']['overall']['run_length_median']} 天）；"
+              f"切换与注汽启停 ±3 天关联 lift={e['lift']}（弱）。",
+              "",
+              "| 窗口 | 模型acc | 持久基线acc | 错行在切换14天内占比 | 基准占比 |",
+              "|------|---------|-------------|---------------------|----------|"]
+    for fold, r in d["window_errors"].items():
+        lines.append(f"| {fold} | {r['model_acc']} | {r['persistence_acc']} | "
+                     f"{r['err_within14d_of_switch_rate']} | "
+                     f"{r['base_within14d_of_switch_rate']} |")
+    lines += ["",
+              "- 结论：① 三类纯物理互相关估计器对分段标签的排序能力≈随机"
+              "（AUC 0.43–0.53）→ 标签不由显式注采互相关决定；② 注汽启停只能"
+              "解释小部分切换（lift 1.56）；③ 稳定窗（F2）模型≈持久基线"
+              "（64.93 vs 64.79），模型价值集中在工况切换窗（F3 +13.7）；"
+              "④ 误判集中在切换附近（F3 51.8% vs 基准 41.0%）。**75 分需要"
+              "当前原始数据/标签配对之外的信息**（或对标签定义的关键洞察），"
+              "而不是继续建模同一信息源。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -650,6 +691,7 @@ def main():
         "{{NN_PHASE}}": render_nn_phase(args.nested),
         "{{DIAG_SECTION}}": render_diag(),
         "{{RETRIEVAL_SECTION}}": render_retrieval(),
+        "{{LABEL_MECH_SECTION}}": render_label_mech(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

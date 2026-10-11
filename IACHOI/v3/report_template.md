@@ -78,6 +78,10 @@
 
 {{RETRIEVAL_SECTION}}
 
+### R7-B/C 标签机制与可观测性
+
+{{LABEL_MECH_SECTION}}
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
