@@ -666,9 +666,52 @@ def render_label_mech():
               "（AUC 0.43–0.53）→ 标签不由显式注采互相关决定；② 注汽启停只能"
               "解释小部分切换（lift 1.56）；③ 稳定窗（F2）模型≈持久基线"
               "（64.93 vs 64.79），模型价值集中在工况切换窗（F3 +13.7）；"
-              "④ 误判集中在切换附近（F3 51.8% vs 基准 41.0%）。**75 分需要"
-              "当前原始数据/标签配对之外的信息**（或对标签定义的关键洞察），"
-              "而不是继续建模同一信息源。"]
+              "④ 误判集中在切换附近（F3 51.8% vs 基准 41.0%）。"
+              "**修正（见赛事事实小节）：A 榜截图显示其他队伍在同窗口已达 "
+              "74–76，信息存在于数据中，差距在建模/机制复现——下一步为标签"
+              "生成机制复现搜索与密集期建模。**"]
+    return "\n".join(lines)
+
+
+def render_competition_facts():
+    """Official competition facts (from the organizer screenshots)."""
+    path = RESULTS / "competition_facts.md"
+    if not path.exists():
+        return "（见 image/ 赛事方截图）"
+    text = path.read_text(encoding="utf8")
+    lines = text.splitlines()
+    if lines and lines[0].startswith("# "):
+        lines = lines[1:]
+    return "\n".join(lines).strip()
+
+
+def render_lag_search():
+    """Label-definition search + decision-rule re-check."""
+    path = RESULTS / "lag_definition_search.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.lag_definition_search`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    lines = ["12 种规范“最优滞后”定义（注入通道×变换×窗口×对齐）对密集期标签的"
+             "复现（诊断）：", "",
+             "| 定义 | 分段准确率 | ±3 | 精确 | 短段占比(真/估) |",
+             "|------|-----------|-----|------|----------------|"]
+    for r in d["results"][:6]:
+        c = r["combo"]
+        label = (f"{c['inj']}/{c['transform']}/{c['window']}d/"
+                 f"{'centered' if c['center'] else 'trailing'}")
+        lines.append(f"| {label} | {r.get('segment_accuracy')} | "
+                     f"{r.get('within3')} | {r.get('exact')} | "
+                     f"{r.get('short_rate_true')}/{r.get('short_rate_hat')} |")
+    lines += ["",
+              "- **全部 12 种定义 ≈ 多数类基线（0.60）**，±3 命中 13–27%、精确 2–5%"
+              "；即使 centered（使用未来观测，仅诊断）也不改善 → 标签不是简单互相关"
+              "argmax。",
+              "- 决策规则复核：长段常数保持 4 是**正确**的——短段 MAE 覆盖全部真实"
+              "短段行（含误判为长段者），调大长常数会放大误判惩罚（F2 ≈ −6.9 分）；"
+              "阈值×长常数×短常数全扫描显示现有规则差距 ≤0.8 分。",
+              "- 结论：决策规则已充分优化，**分数差距只能来自分类概率质量"
+              "（AUC/acc）本身**；下一步建议转向井级（injector×producer 对）"
+              "物理结构，而不是组级聚合。"]
     return "\n".join(lines)
 
 
@@ -692,6 +735,8 @@ def main():
         "{{DIAG_SECTION}}": render_diag(),
         "{{RETRIEVAL_SECTION}}": render_retrieval(),
         "{{LABEL_MECH_SECTION}}": render_label_mech(),
+        "{{COMPETITION_FACTS}}": render_competition_facts(),
+        "{{LAG_SEARCH_SECTION}}": render_lag_search(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

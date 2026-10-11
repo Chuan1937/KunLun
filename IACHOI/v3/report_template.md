@@ -82,6 +82,14 @@
 
 {{LABEL_MECH_SECTION}}
 
+### 赛事方材料要点（image/ 截图，2026-10-08）
+
+{{COMPETITION_FACTS}}
+
+### 标签定义搜索与决策规则复核
+
+{{LAG_SEARCH_SECTION}}
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
