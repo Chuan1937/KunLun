@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-12 09:51:10｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-12 12:55:01｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -469,6 +469,35 @@ R8 P1/P2/P3 HLF-Net（标签轨迹预测，A-like 主原点；训练仅见 origi
 
 - 同窗参照：persistence 46.79 / GBDT 62.27 / TM 62.48 / Mantis 62.88 / jointrank 61.27；**门槛 = jointrank + 4**。
 - 结论：After tuning (dense-only origins, 3-seed ensemble, persistence prior, target-date raw covariates), the best HLF is 59.17 vs GBDT 62.27 and the gate jointrank+4 = 65.3: the R8 +4 gate is not met. HLF closes to ~-3 of GBDT but the trajectory formulation does not yet beat the engineered-feature GBDT; per the R8 decision rule the line stops as a 75 attack and is kept as a negative result.
+
+### R9 全局滞后字段诊断（GLF-Net 前置否证）
+
+R9 P0 跨组共变诊断（GLF-Net 前置否证；预测用连续未来日期留出，缺失标签和未见组走 mask/UNK）：
+
+| 检验 | 场域 | 观察值 | 零假说 p |
+|------|------|--------|----------|
+| T1 同日切换同步 lift | 密集期 2026-01/02 | 1.5748（488 事件） | 循环平移 0.005 / 时间块置换 0.005 |
+| T1 同日切换同步 lift | 2025-07..09 | 1.2073（966 事件） | 循环平移 0.01 / 时间块置换 0.01 |
+| T2 AR(1) 残差 top 特征值 | 密集期 2026-01/02 | 16.64155（mean|rho|=0.09739） | p 0.005 |
+| T2 AR(1) 残差 top 特征值 | 2025-07..09 | 34.03692（mean|rho|=0.04273） | p 0.01 |
+| T4 GBDT 残差 top 特征值 | A-like 窗（两向去均值） | 43.84188 | p 0.00333 |
+
+T3 低秩因子（masked，连续未来块留出）主配置与 z-persist 变体：
+
+| 块 | 主配置 AUC/acc | z-persist AUC/acc | dAUC vs 持续性 | dacc vs 持续性 |
+|----|----------------|-------------------|--------------|--------------|
+| era1_block | 0.63476/0.6256 | 0.64717/0.6419 | 0.0064 | 0.0014 |
+| alike_block | 0.56353/0.5653 | 0.64263/0.661 | 0.0053 | 0.0 |
+| feb_block | 0.53757/0.5373 | 0.71298/0.6957 | 0.0266 | 0.02 |
+
+A-like 窗同网格行对照（AUC/acc/score）：
+- gbdt: 0.7194 / 0.693 / 62.2727
+- tm-v2-st: 0.73362 / 0.6825 / 62.4822
+- mv2-v2-st: 0.73339 / 0.6813 / 62.883
+- jointrank: 0.73009 / 0.673 / 61.2717
+- lowrank_primary: 0.56353 / 0.5653 / 55.527
+
+- oracle 混合上界（窗口内选权重，仅诊断）：{'factor_r8_var1': 0.0, 'factor_r8_persist': 0.7305}；P0 结论：跨组共变统计显著（T1/T2/T4 p≤0.01），但因子动态无可用增量（预注册门槛 0/3；z-persist 变体 0/3），因子单独A-like ≤58.8，远低于 GBDT 62.27 与 R9 续研线 66.9。按 R9 停止线（+0~2 即停）不构建 GLF-Net，保留否证结果。
 
 | 项 | 状态 | 说明 |
 |----|------|------|

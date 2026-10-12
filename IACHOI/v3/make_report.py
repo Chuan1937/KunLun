@@ -812,6 +812,75 @@ def render_hlf():
     return "\n".join(lines)
 
 
+def render_r9():
+    """R9 P0 cross-group lag-field diagnostics."""
+    path = RESULTS / "r9_p0_diagnostics.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.global_factor_diagnostics`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    lines = ["R9 P0 跨组共变诊断（GLF-Net 前置否证；预测用连续未来日期留出，"
+             "缺失标签和未见组走 mask/UNK）：", "",
+             "| 检验 | 场域 | 观察值 | 零假说 p |",
+             "|------|------|--------|----------|"]
+    for key, label in (("t1_switch_dense", "密集期 2026-01/02"),
+                       ("t1_switch_era1", "2025-07..09")):
+        t = d.get(key)
+        if t:
+            lines.append(
+                f"| T1 同日切换同步 lift | {label} | "
+                f"{t['observed_same_day_lift']}（{t['events']} 事件） | "
+                f"循环平移 {t['p_same_day_cyclic']} / 时间块置换 "
+                f"{t['p_same_day_block']} |")
+    for key, label in (("t2_residual_cov_dense", "密集期 2026-01/02"),
+                       ("t2_residual_cov_era1", "2025-07..09")):
+        t = d.get(key)
+        if t:
+            o = t["observed"]
+            lines.append(
+                f"| T2 AR(1) 残差 top 特征值 | {label} | {o['top_eig']}"
+                f"（mean|rho|={o['mean_abs_offdiag']}） | p {t['p_top_eig']} |")
+    t4 = d.get("t4_gbdt_residual", {})
+    if "raw" in t4:
+        lines.append(
+            f"| T4 GBDT 残差 top 特征值 | A-like 窗（两向去均值） | "
+            f"{t4['twoway_demeaned']['top_eig']} | p "
+            f"{t4['twoway_demeaned']['p_top_eig']} |")
+    lines += ["", "T3 低秩因子（masked，连续未来块留出）主配置与 z-persist 变体：",
+              "",
+              "| 块 | 主配置 AUC/acc | z-persist AUC/acc | dAUC vs 持续性 | "
+              "dacc vs 持续性 |", "|----|----------------|-------------------|"
+              "--------------|--------------|"]
+    for name in ("era1_block", "alike_block", "feb_block"):
+        res = d["t3_holdout"].get(name, {})
+        grid = res.get("grid", {})
+        g = grid.get(res.get("primary_config", ""), {})
+        sec = d.get("gate_secondary_persist", {}).get("tests", {}).get(name, {})
+        lines.append(
+            f"| {name} | {g.get('auc')}/{g.get('acc')} | "
+            f"{sec.get('auc')}/{sec.get('acc')} | "
+            f"{sec.get('auc_delta_vs_persistence')} | "
+            f"{sec.get('acc_delta_vs_persistence')} |")
+    fh = d["t3_holdout"].get("alike_block", {}).get(
+        "frozen_head_comparison", {})
+    if fh:
+        lines += ["", "A-like 窗同网格行对照（AUC/acc/score）："]
+        for nm in ("gbdt", "tm-v2-st", "mv2-v2-st", "jointrank",
+                   "lowrank_primary"):
+            if nm in fh:
+                m = fh[nm]
+                lines.append(f"- {nm}: {m.get('auc')} / {m.get('acc')} / "
+                             f"{m.get('score')}")
+    bb = d["t3_holdout"].get("alike_block", {}).get("blend_bound", {})
+    if bb:
+        gains = {k: v.get("oracle_gain_over_gbdt_rank") for k, v in bb.items()}
+        lines += ["", f"- oracle 混合上界（窗口内选权重，仅诊断）：{gains}；"
+                  "P0 结论：跨组共变统计显著（T1/T2/T4 p≤0.01），但因子动态"
+                  "无可用增量（预注册门槛 0/3；z-persist 变体 0/3），因子单独"
+                  "A-like ≤58.8，远低于 GBDT 62.27 与 R9 续研线 66.9。按 R9 "
+                  "停止线（+0~2 即停）不构建 GLF-Net，保留否证结果。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -836,6 +905,7 @@ def main():
         "{{LAG_SEARCH_SECTION}}": render_lag_search(),
         "{{DENSE_BACKTEST}}": render_dense_backtest(),
         "{{HLF_SECTION}}": render_hlf(),
+        "{{R9_SECTION}}": render_r9(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),
