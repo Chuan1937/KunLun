@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-12 17:14:00｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-12 18:02:35｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -513,6 +513,27 @@ R10 P0 标签生成机制指纹审计（识别 2025-07..09 / 标定 2026-01-01..
 - 切换日富集：2026-01-31/02-01 各 82/83 次（日均 37.8），单日最多 102 条序列同步更新（R9 共变一致）；±3d |Δlog注汽| 1.7×（p=0.005）
 - 判定：GO = **False**；按 R10 停止线不训练 Neural-CRM/IRF-Net（0 GPU）；建议向主办方核实 OPTIMAL_LAG_DAYS 定义；final_jointrank 提交包不动。
 
+### R11 全时域未来 raw 审计（Bi-Encoder 前置否证）
+
+R11 P0 全时域未来 raw 审计（同 GBDT 头/同训练样本/3 种子；规则核查 UNRESOLVED → 仅研究）：
+
+| 可见性（主原点 2026-01-13） | score | acc | 1-7d | 15-46d |
+|---|---|---|---|---|
+| origin | 63.0858 | 0.699 | 0.8667 | 0.6581 |
+| target | 61.1906 | 0.6799 | 0.8724 | 0.6311 |
+| pm14 | 62.1406 | 0.6909 | 0.8695 | 0.6439 |
+| full | 62.3787 | 0.689 | 0.8714 | 0.6426 |
+
+| 负控制（full 同配方） | score | 15-46d |
+|---|---|---|
+| perm_rows | 62.07 | 0.6498 |
+| reverse | 62.1745 | 0.6544 |
+| perm_series | 62.9966 | 0.6519 |
+
+- bootstrap：full−target 0.8565 CI [0.3716, 1.3657]；perm_series−target 1.6799；reverse−target 0.9398 → 真实未来块不优于乱序/反序控制（无信息）
+- 次原点 2026-01-27：target 63.3969 / full 63.3808（Δ≈0）
+- 门槛：GO = **False**（full 62.3787 < 65.88；15-46d Δ=0.0115 < +0.05）→ 按 R11 停止线不训练 Bi-Encoder；建议向主办方核实标签定义与未来 raw 合规性。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -630,6 +651,7 @@ R10 P0 标签生成机制指纹审计（识别 2025-07..09 / 标定 2026-01-01..
 | r8-p1p2-hlf-net | A-like 2026-01-13 (46d) | P1 56.81 / P2 57.27 / P3 56.28 | negative | HLF beats label-only baselines by ~+10 but stays 4-6 below gbdt/jointrank; +4 gate not met |
 | r8-hlf-tuning | A-like 2026-01-13 (46d) | best 59.17 (ensemble) | negative | Best HLF 59.17 vs GBDT 62.27 and gate 65.3; not met. Ensemble +1.9 over single seed; dense |
 | r9-p0-global-factor | contiguous future-date holdouts: era1 08-23..09-30 / A-like 01-14..02-28 / Feb 02-01..02-28 | factor best A-like 58.77; primary 53.8111 (persist 58.6202) | negative | Cross-group covariance is real (T1 same-day switch lift 1.57 p=.005; T2 AR1-residual top-e |
+| r10-p0-label-fingerprint | identification 2025-07..09 / calibration 2026-01-01..13 / evaluation 2026-01-14..02-28 (read once) | best candidate eval score 46.03 (trailing) / 45.27 (centered) vs persistence 46.02 on the same rows; GBDT reference 62.27 | negative | All pre-registered mechanism families falsified: identification exact <=8% within the cycl |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

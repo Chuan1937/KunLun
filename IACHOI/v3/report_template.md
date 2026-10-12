@@ -106,6 +106,10 @@
 
 {{R10_SECTION}}
 
+### R11 全时域未来 raw 审计（Bi-Encoder 前置否证）
+
+{{R11_SECTION}}
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |

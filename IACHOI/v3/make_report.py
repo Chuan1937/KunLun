@@ -922,6 +922,43 @@ def render_r10():
     return "\n".join(lines)
 
 
+def render_r11():
+    """R11 P0 full-horizon future-raw audit."""
+    path = RESULTS / "r11_p0_future_raw.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.future_raw_audit`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    lines = ["R11 P0 全时域未来 raw 审计（同 GBDT 头/同训练样本/3 种子；"
+             "规则核查 UNRESOLVED → 仅研究）：", "",
+             "| 可见性（主原点 2026-01-13） | score | acc | 1-7d | 15-46d |",
+             "|---|---|---|---|---|"]
+    prim = d["origins"]["2026-01-13"]
+    for name, m in prim["results"].items():
+        pl = m["per_lead_acc"]
+        lines.append(f"| {name} | {m['score']} | {m['segment_accuracy']} | "
+                     f"{pl.get('1-7d')} | {pl.get('15-46d')} |")
+    lines += ["", "| 负控制（full 同配方） | score | 15-46d |", "|---|---|---|"]
+    for name, m in prim["controls"].items():
+        lines.append(f"| {name} | {m['score']} | "
+                     f"{m['per_lead_acc'].get('15-46d')} |")
+    b = prim["bootstrap_deltas"]
+    lines += ["",
+              f"- bootstrap：full−target {b['full_vs_target']['mean']} "
+              f"CI {b['full_vs_target']['ci']}；"
+              f"perm_series−target {b['ctrl_perm_series_vs_target']['mean']}；"
+              f"reverse−target {b['ctrl_reverse_vs_target']['mean']} "
+              f"→ 真实未来块不优于乱序/反序控制（无信息）",
+              f"- 次原点 2026-01-27：target "
+              f"{d['origins']['2026-01-27']['results']['target']['score']} / "
+              f"full {d['origins']['2026-01-27']['results']['full']['score']}"
+              f"（Δ≈0）",
+              f"- 门槛：GO = **{d['gate']['go']}**（full "
+              f"{d['gate']['full_score']} < 65.88；15-46d Δ="
+              f"{d['gate']['delta_15_46']} < +0.05）→ 按 R11 停止线不训练 "
+              f"Bi-Encoder；建议向主办方核实标签定义与未来 raw 合规性。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -948,6 +985,7 @@ def main():
         "{{HLF_SECTION}}": render_hlf(),
         "{{R9_SECTION}}": render_r9(),
         "{{R10_SECTION}}": render_r10(),
+        "{{R11_SECTION}}": render_r11(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),
