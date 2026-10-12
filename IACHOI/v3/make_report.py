@@ -881,6 +881,47 @@ def render_r9():
     return "\n".join(lines)
 
 
+def render_r10():
+    """R10 P0 label-generation fingerprint audit."""
+    path = RESULTS / "r10_mechanism_audit.json"
+    if not path.exists():
+        return "（尚未生成：`python -m v3.label_fingerprint`）"
+    d = json.loads(path.read_text(encoding="utf8"))
+    gate = d.get("gate", {})
+    lines = ["R10 P0 标签生成机制指纹审计（识别 2025-07..09 / 标定 "
+             "2026-01-01..13 / 评估 2026-01-14..02-28 一次性；隐藏测试标签"
+             "从未读取）：", ""]
+    g = d.get("estimator_grid", {})
+    if g:
+        p = g.get("persistence", {})
+        lines += ["| 估计器族 | 识别 exact/±1/short | 标定 exact/short | "
+                  "评估 exact/short/score |", "|---|---|---|---|"]
+        for fam, res in gate.get("families", {}).items():
+            c = res.get("calibration") or {}
+            e = res.get("evaluation") or {}
+            lines.append(f"| {fam}（最优候选 {res.get('best_candidate')}） | "
+                         f"cal {c.get('exact')}/{c.get('short_agreement')} | "
+                         f"eval {e.get('exact')}/{e.get('short_agreement')}/"
+                         f"{e.get('score')} |")
+        lines.append(f"| persistence 基线 | cal "
+                     f"{p.get('calibration', {}).get('exact')} | eval "
+                     f"{p.get('evaluation', {}).get('exact')} |")
+    fp = d.get("fingerprint", {}).get("dense", {})
+    repeat = d.get("fingerprint", {}).get("dense_dynamics", {}).get(
+        "same_value_repeat")
+    lines += ["",
+              f"- 值分布指纹：死区 4..8 质量 {fp.get('dead_zone_4_8')}、"
+              f"mass6 {fp.get('mass6')}、mass44 {fp.get('mass44')}、"
+              f"mass45 {fp.get('mass45')}；同值重复率 {repeat}",
+              "- 切换日富集：2026-01-31/02-01 各 82/83 次（日均 37.8），"
+              "单日最多 102 条序列同步更新（R9 共变一致）；±3d |Δlog注汽| "
+              "1.7×（p=0.005）",
+              f"- 判定：GO = **{gate.get('go')}**；按 R10 停止线不训练 "
+              f"Neural-CRM/IRF-Net（0 GPU）；建议向主办方核实 "
+              f"OPTIMAL_LAG_DAYS 定义；final_jointrank 提交包不动。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -906,6 +947,7 @@ def main():
         "{{DENSE_BACKTEST}}": render_dense_backtest(),
         "{{HLF_SECTION}}": render_hlf(),
         "{{R9_SECTION}}": render_r9(),
+        "{{R10_SECTION}}": render_r10(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

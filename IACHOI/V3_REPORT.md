@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-12 12:55:01｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-12 17:14:00｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -499,6 +499,20 @@ A-like 窗同网格行对照（AUC/acc/score）：
 
 - oracle 混合上界（窗口内选权重，仅诊断）：{'factor_r8_var1': 0.0, 'factor_r8_persist': 0.7305}；P0 结论：跨组共变统计显著（T1/T2/T4 p≤0.01），但因子动态无可用增量（预注册门槛 0/3；z-persist 变体 0/3），因子单独A-like ≤58.8，远低于 GBDT 62.27 与 R9 续研线 66.9。按 R9 停止线（+0~2 即停）不构建 GLF-Net，保留否证结果。
 
+### R10 标签生成机制指纹审计（Neural-CRM 前置否证）
+
+R10 P0 标签生成机制指纹审计（识别 2025-07..09 / 标定 2026-01-01..13 / 评估 2026-01-14..02-28 一次性；隐藏测试标签从未读取）：
+
+| 估计器族 | 识别 exact/±1/short | 标定 exact/short | 评估 exact/short/score |
+|---|---|---|---|
+| trailing（最优候选 inj_level|WATER_CUT|level|W90） | cal 0.0377/0.6981 | eval 0.049/0.6607/46.0344 |
+| centered（最优候选 C|inj_level|WATER_CUT|level|B60|F45） | cal 0.0695/0.6988 | eval 0.035/0.648/45.2746 |
+| persistence 基线 | cal 0.341 | eval 0.2381 |
+
+- 值分布指纹：死区 4..8 质量 43、mass6 347、mass44 169、mass45 448；同值重复率 0.748
+- 切换日富集：2026-01-31/02-01 各 82/83 次（日均 37.8），单日最多 102 条序列同步更新（R9 共变一致）；±3d |Δlog注汽| 1.7×（p=0.005）
+- 判定：GO = **False**；按 R10 停止线不训练 Neural-CRM/IRF-Net（0 GPU）；建议向主办方核实 OPTIMAL_LAG_DAYS 定义；final_jointrank 提交包不动。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -615,6 +629,7 @@ A-like 窗同网格行对照（AUC/acc/score）：
 | r7-capacity-sweep | F3 | 59.16-59.44 (best variants) | negative | Capacity saturated: best AUC 0.7050 (+0.013 vs base 0.6924) but decision score does not im |
 | r8-p1p2-hlf-net | A-like 2026-01-13 (46d) | P1 56.81 / P2 57.27 / P3 56.28 | negative | HLF beats label-only baselines by ~+10 but stays 4-6 below gbdt/jointrank; +4 gate not met |
 | r8-hlf-tuning | A-like 2026-01-13 (46d) | best 59.17 (ensemble) | negative | Best HLF 59.17 vs GBDT 62.27 and gate 65.3; not met. Ensemble +1.9 over single seed; dense |
+| r9-p0-global-factor | contiguous future-date holdouts: era1 08-23..09-30 / A-like 01-14..02-28 / Feb 02-01..02-28 | factor best A-like 58.77; primary 53.8111 (persist 58.6202) | negative | Cross-group covariance is real (T1 same-day switch lift 1.57 p=.005; T2 AR1-residual top-e |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 
