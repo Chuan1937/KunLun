@@ -1,0 +1,16 @@
+fold,scope,candidate,decision_thr,decision_long,score,segment_accuracy,short_as_long_rate,long_as_short_rate,short_mae,long_mae,inner,gbdt_reference_config,gbdt_reference_score,protocol
+F1,outer,gbdt-a0_r0,0.4,4,52.6746,0.6162,0.5471,0.2499,2.1411,25.1405,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,gbdt-a0.3_r2_p0.4,0.4,4,52.8548,0.6147,0.5321,0.265,2.11,25.1777,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,tabm,0.4,4,44.9337,0.4504,0.0,1.0,1.8882,25.4941,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F1,outer,tabm-nomod,0.4,4,44.7546,0.4504,0.0,1.0,1.9082,25.4898,,a0.3_r2_p0.4,52.8548,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0_r0,0.25,4,64.6935,0.6684,0.0959,0.6061,1.1377,25.8648,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,gbdt-a0.3_r2_p0.4,0.15,4,64.1413,0.6493,0.0575,0.6922,1.0665,26.0957,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,tabm,0.15,4,57.8703,0.5901,0.015,0.8701,1.3659,26.2025,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F2,outer,tabm-nomod,0.15,4,60.2313,0.6041,0.0327,0.8191,1.1937,26.3494,F1,a0.1_r2_p0.4,65.3827,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0_r0,0.3,4,58.7993,0.6022,0.2271,0.5261,1.3703,24.9888,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,gbdt-a0.3_r2_p0.4,0.3,4,59.5555,0.6182,0.2314,0.4949,1.3948,24.91,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,tabm,0.3,4,49.5957,0.4374,0.0083,0.9792,1.2543,26.8035,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F3,outer,tabm-nomod,0.2,4,50.4349,0.4458,0.0302,0.9481,1.2203,26.6377,"F1,F2",a0.3_r2_p0.4,59.5555,inner-selected decision; outer labels read once
+F1,no_inner_default,gbdt-a0_r0,0.4,4,52.6746,0.6162,0.5471,0.2499,2.1411,25.1405,,a0.3_r2_p0.4,52.8548,candidates ranked by leave-one-inner-out mean; outer scored once
+F2,selected,gbdt-a0_r0,0.25,4,64.6935,0.6684,0.0959,0.6061,1.1377,25.8648,F1,a0.1_r2_p0.4,65.3827,candidates ranked by leave-one-inner-out mean; outer scored once
+F3,selected,gbdt-a0_r0,0.3,4,58.7993,0.6022,0.2271,0.5261,1.3703,24.9888,"F1,F2",a0.3_r2_p0.4,59.5555,candidates ranked by leave-one-inner-out mean; outer scored once

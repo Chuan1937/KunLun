@@ -1,0 +1,456 @@
+{
+  "date": "2026-10-12 20:59:24",
+  "args": {
+    "data_dir": "./data",
+    "out": "v3/results/r12_program_audit.json"
+  },
+  "protocol": {
+    "identification": [
+      "2025-07-01",
+      "2025-08-31"
+    ],
+    "selection": [
+      "2025-09-01",
+      "2025-09-30"
+    ],
+    "cross_era": [
+      "2026-01-01",
+      "2026-02-28"
+    ],
+    "exposed_confirm": [
+      "2026-01-14",
+      "2026-02-28"
+    ],
+    "note": "A-like has been read in R7-R11; 2025-09 is the legitimate model-selection month"
+  },
+  "codebook": {
+    "jul_sep": {
+      "n": 23100,
+      "gap_4_5_7_8": 118,
+      "mass6": 771,
+      "mass44": 1319,
+      "mass45": 96
+    },
+    "dense": {
+      "n": 7995,
+      "gap_4_5_7_8": 43,
+      "mass6": 347,
+      "mass44": 169,
+      "mass45": 448
+    },
+    "per_group_dense": {
+      "groups": 31,
+      "six_groups_with_mass": 23,
+      "six_median": 0.0077,
+      "six_max": 0.2981,
+      "gap_groups_with_mass": 13,
+      "gap_median": 0.0,
+      "six_top5": [
+        {
+          "group": "G081",
+          "n": 265,
+          "six": 0.2981132075471698,
+          "gap": 0.0037735849056603774,
+          "cap44": 0.04150943396226415,
+          "cap45": 0.052830188679245285
+        },
+        {
+          "group": "G032",
+          "n": 265,
+          "six": 0.1660377358490566,
+          "gap": 0.0,
+          "cap44": 0.026415094339622643,
+          "cap45": 0.007547169811320755
+        },
+        {
+          "group": "G033",
+          "n": 265,
+          "six": 0.1471698113207547,
+          "gap": 0.011320754716981131,
+          "cap44": 0.018867924528301886,
+          "cap45": 0.01509433962264151
+        },
+        {
+          "group": "G100",
+          "n": 265,
+          "six": 0.09811320754716982,
+          "gap": 0.0037735849056603774,
+          "cap44": 0.0,
+          "cap45": 0.0
+        },
+        {
+          "group": "G028",
+          "n": 265,
+          "six": 0.09433962264150944,
+          "gap": 0.01509433962264151,
+          "cap44": 0.018867924528301886,
+          "cap45": 0.011320754716981131
+        }
+      ]
+    },
+    "same_group_cross_era": {
+      "groups": 28,
+      "js_44_total": 60,
+      "js_45_total": 13,
+      "dense_44_total": 157,
+      "dense_45_total": 442,
+      "js_six_total": 25,
+      "dense_six_total": 264,
+      "top_js44": [
+        {
+          "group": "G081",
+          "n_js": 135,
+          "n_dense": 265,
+          "js_44": 43,
+          "js_45": 1,
+          "dense_44": 11,
+          "dense_45": 14,
+          "js_six": 0,
+          "dense_six": 79
+        },
+        {
+          "group": "G026",
+          "n_js": 165,
+          "n_dense": 265,
+          "js_44": 7,
+          "js_45": 0,
+          "dense_44": 1,
+          "dense_45": 15,
+          "js_six": 0,
+          "dense_six": 0
+        },
+        {
+          "group": "G100",
+          "n_js": 165,
+          "n_dense": 265,
+          "js_44": 4,
+          "js_45": 0,
+          "dense_44": 0,
+          "dense_45": 0,
+          "js_six": 2,
+          "dense_six": 26
+        },
+        {
+          "group": "G109",
+          "n_js": 85,
+          "n_dense": 265,
+          "js_44": 3,
+          "js_45": 0,
+          "dense_44": 2,
+          "dense_45": 37,
+          "js_six": 0,
+          "dense_six": 18
+        }
+      ]
+    },
+    "per_indicator_dense": {
+      "LIQ_PROD_DAILY": {
+        "n": 1599,
+        "gap": 3,
+        "six": 45,
+        "m44": 13,
+        "m45": 102
+      },
+      "MAX_TUBING_PRES": {
+        "n": 1599,
+        "gap": 7,
+        "six": 43,
+        "m44": 45,
+        "m45": 73
+      },
+      "OIL_PROD_DAILY": {
+        "n": 1599,
+        "gap": 2,
+        "six": 80,
+        "m44": 29,
+        "m45": 80
+      },
+      "WATER_CUT": {
+        "n": 1599,
+        "gap": 19,
+        "six": 94,
+        "m44": 22,
+        "m45": 52
+      },
+      "WH_TEMP": {
+        "n": 1599,
+        "gap": 12,
+        "six": 85,
+        "m44": 60,
+        "m45": 141
+      }
+    }
+  },
+  "transitions": {
+    "rows": 30325,
+    "update_rate": 0.2263,
+    "update_day_auc": {
+      "calendar": {
+        "id_to_sel": 0.5828,
+        "id_to_dense": 0.4821,
+        "julsep_to_dense": 0.4873
+      },
+      "raw": {
+        "id_to_sel": 0.5119,
+        "id_to_dense": 0.4982,
+        "julsep_to_dense": 0.4902
+      },
+      "state": {
+        "id_to_sel": 0.6216,
+        "id_to_dense": 0.5705,
+        "julsep_to_dense": 0.5705
+      },
+      "calendar_raw": {
+        "id_to_sel": 0.5978,
+        "id_to_dense": 0.4922,
+        "julsep_to_dense": 0.4861
+      },
+      "all": {
+        "id_to_sel": 0.6547,
+        "id_to_dense": 0.5705,
+        "julsep_to_dense": 0.5688
+      }
+    },
+    "update_day_perm_null": {
+      "calendar": {
+        "null_mean": 0.4812,
+        "null_p95": 0.5339
+      },
+      "raw": {
+        "null_mean": 0.4936,
+        "null_p95": 0.509
+      },
+      "state": {
+        "null_mean": 0.6216,
+        "null_p95": 0.6216
+      },
+      "calendar_raw": {
+        "null_mean": 0.4972,
+        "null_p95": 0.5366
+      },
+      "all": {
+        "null_mean": 0.5751,
+        "null_p95": 0.5973
+      }
+    },
+    "post_update_value": {
+      "calendar": {
+        "n": 1502,
+        "short_agreement": 0.6511,
+        "persistence_short_agreement": 0.7636,
+        "exact": 0.0027
+      },
+      "raw": {
+        "n": 1502,
+        "short_agreement": 0.6059,
+        "persistence_short_agreement": 0.7636,
+        "exact": 0.0067
+      },
+      "state": {
+        "n": 1502,
+        "short_agreement": 0.6997,
+        "persistence_short_agreement": 0.7636,
+        "exact": 0.0027
+      },
+      "calendar_raw": {
+        "n": 1502,
+        "short_agreement": 0.6025,
+        "persistence_short_agreement": 0.7636,
+        "exact": 0.0067
+      },
+      "all": {
+        "n": 1502,
+        "short_agreement": 0.7091,
+        "persistence_short_agreement": 0.7636,
+        "exact": 0.004
+      }
+    }
+  },
+  "sync": {
+    "jul_sep": {
+      "update_events": 5525,
+      "days": 89,
+      "mean_per_day": 62.0787,
+      "top_days": {
+        "2025-08-31": 321,
+        "2025-09-30": 260,
+        "2025-07-31": 247,
+        "2025-07-25": 195,
+        "2025-09-01": 164,
+        "2025-08-01": 155,
+        "2025-08-20": 144,
+        "2025-07-26": 141
+      },
+      "sync_threshold": 86.0,
+      "sync_days": [
+        "2025-07-25",
+        "2025-07-26",
+        "2025-07-31",
+        "2025-08-01",
+        "2025-08-20",
+        "2025-08-25",
+        "2025-08-31",
+        "2025-09-01",
+        "2025-09-30"
+      ],
+      "sync_day_dy_by_indicator": {
+        "LIQ_PROD_DAILY": {
+          "n": 198,
+          "top_dy": 1,
+          "top_share": 0.3232,
+          "share_plus1": 0.3232,
+          "share_minus1": 0.2677
+        },
+        "OIL_PROD_DAILY": {
+          "n": 247,
+          "top_dy": 1,
+          "top_share": 0.3117,
+          "share_plus1": 0.3117,
+          "share_minus1": 0.3036
+        },
+        "WATER_CUT": {
+          "n": 247,
+          "top_dy": 1,
+          "top_share": 0.3158,
+          "share_plus1": 0.3158,
+          "share_minus1": 0.2065
+        },
+        "WH_TEMP": {
+          "n": 213,
+          "top_dy": 1,
+          "top_share": 0.2488,
+          "share_plus1": 0.2488,
+          "share_minus1": 0.1972
+        },
+        "MAX_TUBING_PRES": {
+          "n": 201,
+          "top_dy": 1,
+          "top_share": 0.2687,
+          "share_plus1": 0.2687,
+          "share_minus1": 0.2637
+        }
+      }
+    },
+    "dense": {
+      "update_events": 2005,
+      "days": 52,
+      "mean_per_day": 38.5577,
+      "top_days": {
+        "2026-02-09": 102,
+        "2026-02-11": 86,
+        "2026-02-01": 83,
+        "2026-01-31": 82,
+        "2026-01-06": 75,
+        "2026-01-25": 59,
+        "2026-01-07": 46,
+        "2026-02-10": 45
+      },
+      "sync_threshold": 57.7,
+      "sync_days": [
+        "2026-01-06",
+        "2026-01-25",
+        "2026-01-31",
+        "2026-02-01",
+        "2026-02-09",
+        "2026-02-11"
+      ],
+      "sync_day_dy_by_indicator": {
+        "LIQ_PROD_DAILY": {
+          "n": 69,
+          "top_dy": 1,
+          "top_share": 0.2174,
+          "share_plus1": 0.2174,
+          "share_minus1": 0.1304
+        },
+        "OIL_PROD_DAILY": {
+          "n": 81,
+          "top_dy": 1,
+          "top_share": 0.1728,
+          "share_plus1": 0.1728,
+          "share_minus1": 0.1235
+        },
+        "WATER_CUT": {
+          "n": 73,
+          "top_dy": 1,
+          "top_share": 0.274,
+          "share_plus1": 0.274,
+          "share_minus1": 0.137
+        },
+        "WH_TEMP": {
+          "n": 63,
+          "top_dy": -1,
+          "top_share": 0.1905,
+          "share_plus1": 0.1429,
+          "share_minus1": 0.1905
+        },
+        "MAX_TUBING_PRES": {
+          "n": 67,
+          "top_dy": -1,
+          "top_share": 0.2836,
+          "share_plus1": 0.2687,
+          "share_minus1": 0.2836
+        }
+      }
+    },
+    "dense_advance_predictability": {
+      "n_days": 59,
+      "sync_days": 5,
+      "rolling_auc_feb": 0.2,
+      "note": "features use only dates and past sync days; the February evaluation is confirmatory (exposed), not a fresh holdout"
+    }
+  },
+  "sampling": {
+    "monthly": {
+      "2025-03": {
+        "rows": 785,
+        "days": 2
+      },
+      "2025-04": {
+        "rows": 730,
+        "days": 2
+      },
+      "2025-05": {
+        "rows": 755,
+        "days": 2
+      },
+      "2025-06": {
+        "rows": 790,
+        "days": 2
+      },
+      "2025-07": {
+        "rows": 8000,
+        "days": 30
+      },
+      "2025-08": {
+        "rows": 7725,
+        "days": 30
+      },
+      "2025-09": {
+        "rows": 7375,
+        "days": 30
+      },
+      "2025-10": {
+        "rows": 1320,
+        "days": 30
+      },
+      "2025-11": {
+        "rows": 1095,
+        "days": 29
+      },
+      "2025-12": {
+        "rows": 1055,
+        "days": 13
+      },
+      "2026-01": {
+        "rows": 3740,
+        "days": 25
+      },
+      "2026-02": {
+        "rows": 4255,
+        "days": 28
+      }
+    },
+    "rule": "adjacent-label-day pairs only; sparse months are never filled as 'unchanged'"
+  },
+  "runtime_s": 23.7
+}

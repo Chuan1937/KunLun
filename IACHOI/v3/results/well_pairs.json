@@ -1,0 +1,56 @@
+{
+  "date": "2026-10-11 20:23:37",
+  "args": {
+    "data_dir": "./data",
+    "out": "runs_v3_nested/well_pairs",
+    "window": 90,
+    "transform": "levels"
+  },
+  "per_metric": {
+    "median": {
+      "rows": 7319,
+      "segment_accuracy": 0.5868,
+      "within3": 0.1676,
+      "exact": 0.0391,
+      "short_rate_true": 0.3988,
+      "short_rate_hat": 0.0917
+    },
+    "mode": {
+      "rows": 7319,
+      "segment_accuracy": 0.5693,
+      "within3": 0.1723,
+      "exact": 0.0395,
+      "short_rate_true": 0.3988,
+      "short_rate_hat": 0.1267
+    },
+    "wmedian": {
+      "rows": 7319,
+      "segment_accuracy": 0.5849,
+      "within3": 0.1704,
+      "exact": 0.0389,
+      "short_rate_true": 0.3988,
+      "short_rate_hat": 0.0971
+    },
+    "best": {
+      "rows": 7319,
+      "segment_accuracy": 0.5852,
+      "within3": 0.1704,
+      "exact": 0.0389,
+      "short_rate_true": 0.3988,
+      "short_rate_hat": 0.0969
+    }
+  },
+  "group_baseline": {
+    "rows": 7831,
+    "segment_accuracy": 0.5868,
+    "within3": 0.2203,
+    "exact": 0.0499,
+    "short_rate_true": 0.3982,
+    "short_rate_hat": 0.1193
+  },
+  "pair_stats": {
+    "pairs_used": 214,
+    "mean_iqr": 1.498,
+    "median_iqr": 0.0
+  }
+}

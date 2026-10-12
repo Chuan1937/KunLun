@@ -1,0 +1,189 @@
+{
+  "date": "2026-10-12 22:56:08",
+  "args": {
+    "data_dir": "./data",
+    "out": "v3/results/r13_regime_shift.json"
+  },
+  "protocol": {
+    "blocks": {
+      "jul_sep": [
+        "2025-07-01",
+        "2025-09-30"
+      ],
+      "oct_dec": [
+        "2025-10-01",
+        "2025-12-31"
+      ],
+      "jan_feb": [
+        "2026-01-01",
+        "2026-02-28"
+      ]
+    },
+    "compare": [
+      "jul_sep",
+      "jan_feb"
+    ],
+    "note": "training labels + legal metadata only"
+  },
+  "paired_rates": {
+    "n_series": 120,
+    "mean_short_a": 0.5504,
+    "mean_short_b": 0.408,
+    "mean_delta": -0.1424,
+    "median_delta": -0.1501,
+    "boot_ci": [
+      -0.2124,
+      -0.0743
+    ],
+    "frac_positive": 0.325,
+    "sign_p_one_sided": 1.0,
+    "draws": 500
+  },
+  "paired_rates_group_level": {
+    "n_groups": 24,
+    "mean_delta": -0.1424,
+    "median_delta": -0.1595,
+    "frac_negative": 0.6667
+  },
+  "fe_logistic": {
+    "n": 10635,
+    "era_coef": -0.5337,
+    "boot_ci": [
+      -0.922,
+      -0.2573
+    ],
+    "p_randomisation_two_sided": 0.0328,
+    "p_randomisation_lower": 0.0164,
+    "p_randomisation_upper": 1.0,
+    "null_mean": -0.0008,
+    "draws": 60,
+    "note": "positive era_coef => 2026 rows have higher short log-odds after group/indicator fixed effects"
+  },
+  "cross_era": {
+    "matrix": {
+      "jul_sep->jul_sep": {
+        "n": 295,
+        "auc": 0.9675,
+        "ece": 0.0891,
+        "calibration_slope": 1.1088,
+        "worst_group_gap": 0.12
+      },
+      "jul_sep->jan_feb": {
+        "n": 6000,
+        "auc": 0.9154,
+        "ece": 0.1316,
+        "calibration_slope": 0.7007,
+        "worst_group_gap": 0.36
+      },
+      "jan_feb->jul_sep": {
+        "n": 770,
+        "auc": 0.9627,
+        "ece": 0.0708,
+        "calibration_slope": 1.0068,
+        "worst_group_gap": 0.0889
+      },
+      "jan_feb->jan_feb": {
+        "n": 2400,
+        "auc": 0.9159,
+        "ece": 0.0902,
+        "calibration_slope": 1.0511,
+        "worst_group_gap": 0.34
+      }
+    }
+  },
+  "decomposition": {
+    "jan_feb": {
+      "n": 6355,
+      "short_rate": 0.408,
+      "p44_given_long": 0.0372,
+      "p45_given_long": 0.1061,
+      "p_cap_given_long": 0.1433
+    },
+    "jul_sep": {
+      "n": 4280,
+      "short_rate": 0.5806,
+      "p44_given_long": 0.0401,
+      "p45_given_long": 0.0256,
+      "p_cap_given_long": 0.0657
+    },
+    "era_identifiability": {
+      "from_short_indicator_only": 0.4137,
+      "from_cap45_indicator_given_long": 0.5402
+    },
+    "short_transitions": {
+      "jan_feb": {
+        "n": 6000,
+        "p_short_next_given_short": 0.9155,
+        "p_short_next_given_long": 0.063
+      },
+      "jul_sep": {
+        "n": 2750,
+        "p_short_next_given_short": 0.9696,
+        "p_short_next_given_long": 0.0513
+      }
+    }
+  },
+  "selection_audit": {
+    "jul_sep": {
+      "rows": 23100,
+      "groups": 104,
+      "series": 520,
+      "label_days": 90,
+      "rows_per_day": 256.6667,
+      "short_rate": 0.4674
+    },
+    "oct_dec": {
+      "rows": 3470,
+      "groups": 85,
+      "series": 425,
+      "label_days": 72,
+      "rows_per_day": 48.1944,
+      "short_rate": 0.6363
+    },
+    "jan_feb": {
+      "rows": 7995,
+      "groups": 31,
+      "series": 155,
+      "label_days": 53,
+      "rows_per_day": 150.8491,
+      "short_rate": 0.404
+    },
+    "group_info": {
+      "columns": [
+        "WELL_GROUP_ID",
+        "WELL_GROUP_NAME",
+        "WELL_ID",
+        "WELL_NAME",
+        "WELL_PURPOSE",
+        "CANTON",
+        "ORG_NAME",
+        "BLOCK",
+        "CONVERT_DATE",
+        "PROD_DATE"
+      ],
+      "groups": 112,
+      "convert_date_min": "2013-01-08 00:00:00",
+      "convert_date_max": "2024-01-11 00:00:00"
+    },
+    "test_calendar": {
+      "rows": 11020,
+      "non_null": 0,
+      "groups": 33,
+      "days": 77
+    }
+  },
+  "drift_verdict": {
+    "paired_delta": -0.1424,
+    "paired_ci": [
+      -0.2124,
+      -0.0743
+    ],
+    "fe_era_coef": -0.5337,
+    "fe_p_two_sided": 0.0328,
+    "fe_p_lower": 0.0164,
+    "cross_era_auc_drop": 0.0521,
+    "stable_direction": true,
+    "note": "GO to the P1 gate requires stable drift AND the XGB emphasis experiment to beat the frozen baseline by +3; the XGB part is in r13_adapt.json"
+  },
+  "runtime_s": 22.0
+}

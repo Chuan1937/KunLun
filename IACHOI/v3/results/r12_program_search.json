@@ -1,0 +1,322 @@
+{
+  "date": "2026-10-12 22:02:35",
+  "args": {
+    "data_dir": "./data",
+    "out": "v3/results/r12_program_search.json"
+  },
+  "protocol": {
+    "identification": [
+      "2025-07-01",
+      "2025-08-31"
+    ],
+    "selection": [
+      "2025-09-01",
+      "2025-09-30"
+    ],
+    "confirmatory": [
+      "2026-01-13",
+      "2026-02-28"
+    ],
+    "note": "threshold tuned on 2025-09; A-like exposed in R7-R11 and used as confirmatory only"
+  },
+  "gate": {
+    "n_train": 13945,
+    "coef": {
+      "dom": -0.5419,
+      "dow": 0.0274,
+      "is_month_start": 2.1714,
+      "is_month_end": 1.5009,
+      "days_since_month_start": 0.5663,
+      "state": 0.0145,
+      "dwell_pred": -0.0789,
+      "dlogvol1": -0.0173,
+      "dlogvol7": -0.0102,
+      "active": 0.2044,
+      "dprod7": 0.003
+    },
+    "modes": {
+      "LIQ_PROD_DAILY|short=True": -1,
+      "LIQ_PROD_DAILY|short=False": 1,
+      "OIL_PROD_DAILY|short=True": 1,
+      "OIL_PROD_DAILY|short=False": 1,
+      "WATER_CUT|short=True": -1,
+      "WATER_CUT|short=False": 1,
+      "WH_TEMP|short=True": -1,
+      "WH_TEMP|short=False": 1,
+      "MAX_TUBING_PRES|short=True": 1,
+      "MAX_TUBING_PRES|short=False": -1
+    },
+    "note": "leak-free: dwell_since_update uses strictly past updates; raw features as of the target day (provided covariates)",
+    "auc_selection_2025_09": 0.7308,
+    "auc_confirmatory_alike": 0.6521
+  },
+  "threshold_selection": {
+    "tau": 0.8,
+    "sep_score": 48.7196
+  },
+  "selection_2025_09": {
+    "program": {
+      "rows": 7375,
+      "score": 48.7196,
+      "segment_accuracy": 0.6903,
+      "short_mae": 9.7906,
+      "long_mae": 13.4935,
+      "per_lead_acc": {
+        "1-7d": 0.8437,
+        "8-14d": 0.7629,
+        "15-21d": 0.64,
+        "22-30d": 0.5512,
+        "15-46d": 0.591
+      }
+    },
+    "persistence": {
+      "score": 48.7196,
+      "segment_accuracy": 0.6903,
+      "short_mae": 9.7906,
+      "long_mae": 13.4935
+    },
+    "teacher_forced_oracle_diagnostic": {
+      "score": 89.2366,
+      "segment_accuracy": 0.8991,
+      "update_rows": 1831,
+      "update_rate": 0.2483,
+      "best_constants": {
+        "LIQ_PROD_DAILY": 2,
+        "MAX_TUBING_PRES": 1,
+        "OIL_PROD_DAILY": 4,
+        "WATER_CUT": 4,
+        "WH_TEMP": 4
+      },
+      "diagnostic": "teacher_forced_oracle_diagnostic: true future labels set prev/changed and the constants are window-optimised; not deployable"
+    },
+    "gate_open_by_lead": {
+      "1-7d": 0.0,
+      "8-14d": 0.0,
+      "15-21d": 0.0,
+      "22-30d": 0.0,
+      "15-46d": 0.0
+    },
+    "state_drift": {
+      "predicted_state_changes": 0,
+      "state_change_rate": 0.0,
+      "gate_open_rate": 0.0,
+      "no_history_rows": 0
+    },
+    "program_vs_persistence": -0.0
+  },
+  "confirmatory_alike": {
+    "program": {
+      "rows": 6655,
+      "score": 46.7856,
+      "segment_accuracy": 0.661,
+      "short_mae": 13.6449,
+      "long_mae": 14.3742,
+      "per_lead_acc": {
+        "1-7d": 0.8829,
+        "8-14d": 0.748,
+        "15-21d": 0.679,
+        "22-30d": 0.6317,
+        "31-46d": 0.5478,
+        "15-46d": 0.5996
+      }
+    },
+    "persistence": {
+      "score": 46.5224,
+      "segment_accuracy": 0.6566,
+      "short_mae": 14.0423,
+      "long_mae": 14.3742
+    },
+    "teacher_forced_oracle_diagnostic": {
+      "score": 89.544,
+      "segment_accuracy": 0.9218,
+      "update_rows": 1650,
+      "update_rate": 0.2511,
+      "best_constants": {
+        "LIQ_PROD_DAILY": 4,
+        "MAX_TUBING_PRES": 4,
+        "OIL_PROD_DAILY": 4,
+        "WATER_CUT": 4,
+        "WH_TEMP": 4
+      },
+      "diagnostic": "teacher_forced_oracle_diagnostic: true future labels set prev/changed and the constants are window-optimised; not deployable"
+    },
+    "gate_open_by_lead": {
+      "1-7d": 0.0,
+      "8-14d": 0.0,
+      "15-21d": 0.0,
+      "22-30d": 0.0,
+      "31-46d": 0.0,
+      "15-46d": 0.0
+    },
+    "state_drift": {
+      "predicted_state_changes": 0,
+      "state_change_rate": 0.0,
+      "gate_open_rate": 0.0,
+      "no_history_rows": 85
+    },
+    "program_vs_persistence": 0.2632,
+    "same_row_baselines": {
+      "rows": 6655,
+      "missing_keys": 0,
+      "full_window_rows": 6655,
+      "gbdt": {
+        "score": 62.2727,
+        "segment_accuracy": 0.6927,
+        "short_mae": 1.6097,
+        "long_mae": 24.016
+      },
+      "tm": {
+        "score": 62.4822,
+        "segment_accuracy": 0.6751,
+        "short_mae": 1.4631,
+        "long_mae": 24.2893
+      },
+      "mantis": {
+        "score": 62.883,
+        "segment_accuracy": 0.6765,
+        "short_mae": 1.4271,
+        "long_mae": 24.3115
+      },
+      "jointrank": {
+        "score": 61.2717,
+        "segment_accuracy": 0.6347,
+        "short_mae": 1.319,
+        "long_mae": 24.6973
+      }
+    },
+    "rollout_rows": 6655
+  },
+  "tau_curve_selection_month": {
+    "0.05": {
+      "score": 44.8632,
+      "open_rate": 0.8767,
+      "state_change_rate": 0.5155
+    },
+    "0.10": {
+      "score": 45.2359,
+      "open_rate": 0.7557,
+      "state_change_rate": 0.5001
+    },
+    "0.15": {
+      "score": 45.3183,
+      "open_rate": 0.6517,
+      "state_change_rate": 0.4831
+    },
+    "0.20": {
+      "score": 46.769,
+      "open_rate": 0.392,
+      "state_change_rate": 0.2754
+    },
+    "0.25": {
+      "score": 47.0796,
+      "open_rate": 0.117,
+      "state_change_rate": 0.0781
+    },
+    "0.30": {
+      "score": 47.2696,
+      "open_rate": 0.0338,
+      "state_change_rate": 0.0277
+    },
+    "0.35": {
+      "score": 47.4962,
+      "open_rate": 0.0327,
+      "state_change_rate": 0.0268
+    },
+    "0.40": {
+      "score": 47.4726,
+      "open_rate": 0.0316,
+      "state_change_rate": 0.026
+    },
+    "0.45": {
+      "score": 47.7911,
+      "open_rate": 0.0304,
+      "state_change_rate": 0.0251
+    },
+    "0.50": {
+      "score": 47.7921,
+      "open_rate": 0.0289,
+      "state_change_rate": 0.024
+    },
+    "0.55": {
+      "score": 47.644,
+      "open_rate": 0.0275,
+      "state_change_rate": 0.0231
+    },
+    "0.60": {
+      "score": 47.6446,
+      "open_rate": 0.0262,
+      "state_change_rate": 0.0224
+    },
+    "0.65": {
+      "score": 48.6863,
+      "open_rate": 0.018,
+      "state_change_rate": 0.0164
+    },
+    "0.70": {
+      "score": 48.6902,
+      "open_rate": 0.0132,
+      "state_change_rate": 0.0117
+    },
+    "0.75": {
+      "score": 48.7161,
+      "open_rate": 0.0046,
+      "state_change_rate": 0.0031
+    },
+    "0.80": {
+      "score": 48.7196,
+      "open_rate": 0.0,
+      "state_change_rate": 0.0
+    }
+  },
+  "tau_curve_alike_diagnostic": {
+    "note": "tau is selected on 2025-09; this A-like curve is diagnostic only (window already exposed)",
+    "curve": {
+      "0.05": {
+        "score": 45.3737,
+        "acc": 0.6476,
+        "open_rate": 0.7567,
+        "state_change_rate": 0.423
+      },
+      "0.10": {
+        "score": 45.648,
+        "acc": 0.6517,
+        "open_rate": 0.6526,
+        "state_change_rate": 0.4074
+      },
+      "0.20": {
+        "score": 45.574,
+        "acc": 0.6505,
+        "open_rate": 0.3815,
+        "state_change_rate": 0.2661
+      },
+      "0.40": {
+        "score": 46.7665,
+        "acc": 0.661,
+        "open_rate": 0.0137,
+        "state_change_rate": 0.0117
+      },
+      "0.80": {
+        "score": 46.7856,
+        "acc": 0.661,
+        "open_rate": 0.0,
+        "state_change_rate": 0.0
+      }
+    }
+  },
+  "negative_control_shuffled_calendar": {
+    "rows": 6655,
+    "score": 44.9091,
+    "segment_accuracy": 0.6341,
+    "short_mae": 16.2189,
+    "long_mae": 15.6875,
+    "per_lead_acc": {
+      "1-7d": 0.8505,
+      "8-14d": 0.7253,
+      "15-21d": 0.6676,
+      "22-30d": 0.5823,
+      "31-46d": 0.5278,
+      "15-46d": 0.5732
+    }
+  },
+  "runtime_s": 225.9
+}

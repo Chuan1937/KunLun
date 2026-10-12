@@ -1,0 +1,43 @@
+{
+  "date": "2026-10-11",
+  "note": "F3 capacity sweep, no self-train, 3 seeds, 316 v2 features; isolating model capacity",
+  "variants": [
+    {
+      "name": "base 400/5 lr.05 mcw10 l2=8",
+      "auc": 0.6924,
+      "best_score": 59.16,
+      "best_thr": 0.4
+    },
+    {
+      "name": "big 800/6",
+      "auc": 0.6987,
+      "best_score": 59.44,
+      "best_thr": 0.4
+    },
+    {
+      "name": "big 1600/6",
+      "auc": 0.6973,
+      "best_score": 59.34,
+      "best_thr": 0.35
+    },
+    {
+      "name": "big 1600/8 mcw5",
+      "auc": 0.705,
+      "best_score": 58.95,
+      "best_thr": 0.35
+    },
+    {
+      "name": "wide 800/5 mcw5 l2=2",
+      "auc": 0.6917,
+      "best_score": 59.16,
+      "best_thr": 0.45
+    },
+    {
+      "name": "deep 1200/8 cs.6",
+      "auc": 0.7022,
+      "best_score": 59.22,
+      "best_thr": 0.35
+    }
+  ],
+  "conclusion": "capacity is saturated: best AUC +0.013 vs base but the decision score does not improve (worse at the highest AUC); the model is information-limited, not capacity-limited"
+}

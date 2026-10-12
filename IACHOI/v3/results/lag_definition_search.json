@@ -1,0 +1,254 @@
+{
+  "date": "2026-10-11 20:07:58",
+  "dense_start": "2026-01-01",
+  "results": [
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "levels",
+        "window": 90,
+        "center": true
+      },
+      "rows": 7712,
+      "segment_accuracy": 0.6009,
+      "within3": 0.1513,
+      "exact": 0.0373,
+      "short_rate_true": 0.3982,
+      "short_rate_hat": 0.0862
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "levels",
+        "window": 180,
+        "center": true
+      },
+      "rows": 7889,
+      "segment_accuracy": 0.5956,
+      "within3": 0.1738,
+      "exact": 0.0406,
+      "short_rate_true": 0.4037,
+      "short_rate_hat": 0.0911
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "levels",
+        "window": 45,
+        "center": false
+      },
+      "rows": 7590,
+      "segment_accuracy": 0.5939,
+      "within3": 0.2166,
+      "exact": 0.0494,
+      "short_rate_true": 0.3962,
+      "short_rate_hat": 0.0968
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "diff",
+        "window": 180,
+        "center": false
+      },
+      "rows": 7910,
+      "segment_accuracy": 0.5895,
+      "within3": 0.1509,
+      "exact": 0.0267,
+      "short_rate_true": 0.3976,
+      "short_rate_hat": 0.069
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "levels",
+        "window": 90,
+        "center": false
+      },
+      "rows": 7831,
+      "segment_accuracy": 0.5868,
+      "within3": 0.2203,
+      "exact": 0.0499,
+      "short_rate_true": 0.3982,
+      "short_rate_hat": 0.1193
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "diff",
+        "window": 90,
+        "center": false
+      },
+      "rows": 7824,
+      "segment_accuracy": 0.5844,
+      "within3": 0.1688,
+      "exact": 0.033,
+      "short_rate_true": 0.3976,
+      "short_rate_hat": 0.0835
+    },
+    {
+      "combo": {
+        "inj": "STEAM_INJ_PRES",
+        "transform": "levels",
+        "window": 90,
+        "center": true
+      },
+      "rows": 7727,
+      "segment_accuracy": 0.5835,
+      "within3": 0.1452,
+      "exact": 0.0246,
+      "short_rate_true": 0.399,
+      "short_rate_hat": 0.1603
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "levels",
+        "window": 180,
+        "center": false
+      },
+      "rows": 7910,
+      "segment_accuracy": 0.5819,
+      "within3": 0.1708,
+      "exact": 0.0405,
+      "short_rate_true": 0.3976,
+      "short_rate_hat": 0.0961
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "diff",
+        "window": 90,
+        "center": true
+      },
+      "rows": 7718,
+      "segment_accuracy": 0.5775,
+      "within3": 0.1384,
+      "exact": 0.0205,
+      "short_rate_true": 0.3987,
+      "short_rate_hat": 0.0544
+    },
+    {
+      "combo": {
+        "inj": "INJ_VOL_DAILY",
+        "transform": "diff",
+        "window": 45,
+        "center": false
+      },
+      "rows": 7592,
+      "segment_accuracy": 0.5734,
+      "within3": 0.1592,
+      "exact": 0.0339,
+      "short_rate_true": 0.3965,
+      "short_rate_hat": 0.0926
+    },
+    {
+      "combo": {
+        "inj": "STEAM_INJ_PRES",
+        "transform": "levels",
+        "window": 90,
+        "center": false
+      },
+      "rows": 7691,
+      "segment_accuracy": 0.5648,
+      "within3": 0.2197,
+      "exact": 0.049,
+      "short_rate_true": 0.3994,
+      "short_rate_hat": 0.3306
+    },
+    {
+      "combo": {
+        "inj": "STEAM_INJ_PRES",
+        "transform": "diff",
+        "window": 90,
+        "center": false
+      },
+      "rows": 7684,
+      "segment_accuracy": 0.5523,
+      "within3": 0.2158,
+      "exact": 0.0409,
+      "short_rate_true": 0.3989,
+      "short_rate_hat": 0.2929
+    }
+  ],
+  "windows": {
+    "F1": {
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'levels', 'window': 45, 'center': False}": {
+        "rows": 14602,
+        "segment_accuracy": 0.5827,
+        "within3": 0.2591,
+        "exact": 0.0463,
+        "short_rate_true": 0.4238,
+        "short_rate_hat": 0.1407
+      },
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'diff', 'window': 180, 'center': False}": {
+        "rows": 14806,
+        "segment_accuracy": 0.583,
+        "within3": 0.187,
+        "exact": 0.0319,
+        "short_rate_true": 0.4292,
+        "short_rate_hat": 0.0967
+      },
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'levels', 'window': 90, 'center': False}": {
+        "rows": 14742,
+        "segment_accuracy": 0.5931,
+        "within3": 0.2717,
+        "exact": 0.0617,
+        "short_rate_true": 0.4267,
+        "short_rate_hat": 0.1916
+      }
+    },
+    "F2": {
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'levels', 'window': 45, 'center': False}": {
+        "rows": 9744,
+        "segment_accuracy": 0.5029,
+        "within3": 0.21,
+        "exact": 0.0568,
+        "short_rate_true": 0.5384,
+        "short_rate_hat": 0.1199
+      },
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'diff', 'window': 180, 'center': False}": {
+        "rows": 10084,
+        "segment_accuracy": 0.4643,
+        "within3": 0.1302,
+        "exact": 0.0156,
+        "short_rate_true": 0.5444,
+        "short_rate_hat": 0.1023
+      },
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'levels', 'window': 90, 'center': False}": {
+        "rows": 10053,
+        "segment_accuracy": 0.4849,
+        "within3": 0.1999,
+        "exact": 0.0491,
+        "short_rate_true": 0.5446,
+        "short_rate_hat": 0.1756
+      }
+    },
+    "F3": {
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'levels', 'window': 45, 'center': False}": {
+        "rows": 8783,
+        "segment_accuracy": 0.5799,
+        "within3": 0.2266,
+        "exact": 0.0556,
+        "short_rate_true": 0.4218,
+        "short_rate_hat": 0.1026
+      },
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'diff', 'window': 180, 'center': False}": {
+        "rows": 9120,
+        "segment_accuracy": 0.5671,
+        "within3": 0.1525,
+        "exact": 0.0259,
+        "short_rate_true": 0.4221,
+        "short_rate_hat": 0.0726
+      },
+      "{'inj': 'INJ_VOL_DAILY', 'transform': 'levels', 'window': 90, 'center': False}": {
+        "rows": 9041,
+        "segment_accuracy": 0.5744,
+        "within3": 0.2305,
+        "exact": 0.0553,
+        "short_rate_true": 0.4229,
+        "short_rate_hat": 0.1282
+      }
+    }
+  }
+}
