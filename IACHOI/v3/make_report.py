@@ -993,24 +993,39 @@ def render_r12():
               ""]
     if b_path.exists():
         b = json.loads(b_path.read_text(encoding="utf8"))
-        lines += ["R12-B 受限程序搜索（量化状态机；门控 2025-07..08 拟合、"
-                  "阈值 09 月选择、A-like 确认）：", ""]
+        lines += ["R12-B 受限程序搜索（量化状态机，无泄漏重训；门控 "
+                  "2025-07..08 拟合、阈值 09 月选择、A-like 确认）：", ""]
+        if "gate" in b:
+            lines.append(f"- 门控 AUC：09 {b['gate'].get('auc_selection_2025_09')}"
+                         f" / alike {b['gate'].get('auc_confirmatory_alike')}"
+                         f"；阈值 {b['threshold_selection'].get('tau')}")
         for name in ("selection_2025_09", "confirmatory_alike"):
             r = b.get(name)
             if not r:
                 continue
             lines.append(
                 f"- {name}: 程序 {r['program']['score']} vs persistence "
-                f"{r['persistence']['score']}（完全坍缩为 persistence）；"
-                f"oracle 更新上界 {r['oracle_update_ceiling']['score']}"
-                f"（更新率 {r['oracle_update_ceiling']['update_rate']}）")
-        ctrl = b.get("negative_control_shuffled_calendar")
-        if ctrl:
-            lines.append(f"- 负控制（打乱日历）：{ctrl['score']}")
+                f"{r['persistence']['score']}；teacher-forced oracle 诊断 "
+                f"{r['teacher_forced_oracle_diagnostic']['score']}；"
+                f"门控开启率 {r.get('state_drift', {}).get('gate_open_rate')}")
+            sr = r.get("same_row_baselines")
+            if sr:
+                lines.append(
+                    f"  - 同 {sr.get('rows')} 行基线（full template "
+                    f"{sr.get('full_window_rows')} 行，缺失键 "
+                    f"{sr.get('missing_keys')}）：GBDT "
+                    f"{(sr.get('gbdt') or {}).get('score')} / TM "
+                    f"{(sr.get('tm') or {}).get('score')} / Mantis "
+                    f"{(sr.get('mantis') or {}).get('score')} / jointrank "
+                    f"{(sr.get('jointrank') or {}).get('score')}")
+        tc = b.get("tau_curve_alike_diagnostic", {}).get("curve", {})
+        if tc:
+            lines.append(f"- A-like τ 曲线（诊断）："
+                         f"{ {k: v['score'] for k, v in tc.items()} }")
         lines += ["",
-                  "- 判定：A-like 46.5 << 70 门槛（R12-C）；全部空间在"
-                  "不可预测的新数值中 → 不再投入；四个定义问题升级为"
-                  "最高优先级。"]
+                  "- 判定：修复后仍远低于门槛（R12-C A-like ≥70 未达，"
+                  "同网格 GBDT 62.27 / Mantis 62.88）；R12 按原门槛关闭；"
+                  "四个定义问题升级为最高优先级。"]
     return "\n".join(lines)
 
 

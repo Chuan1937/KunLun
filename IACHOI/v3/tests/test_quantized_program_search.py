@@ -4,7 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from v3.quantized_program_search import evaluate, oracle_ceiling, rollout
+from v3.quantized_program_search import (evaluate, rollout,
+                                         teacher_forced_oracle_diagnostic)
 
 
 class _AlwaysOpenGate:
@@ -47,9 +48,9 @@ def test_rollout_open_gate_applies_mode_step():
     assert out2.yhat.tolist() == [3, 4, 4, 4, 4]
 
 
-def test_oracle_ceiling_bounds_persistence():
+def test_oracle_diagnostic_bounds_persistence():
     lab = _labels()
-    ceil = oracle_ceiling(lab, "2026-01-03", "2026-01-08")
+    ceil = teacher_forced_oracle_diagnostic(lab, "2026-01-03", "2026-01-08")
     assert ceil["update_rows"] == 2
     assert 0 <= ceil["score"] <= 100
     assert "WATER_CUT" in ceil["best_constants"]

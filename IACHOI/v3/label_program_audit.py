@@ -155,7 +155,15 @@ def codebook_audit(labels):
 # A2: transition predictability (update day vs post-update value)
 # --------------------------------------------------------------------------
 def _transition_frame(labels, raw):
-    """Adjacent label-day pairs with causal features as of the previous day."""
+    """Adjacent label-day pairs with causal features as of the previous day.
+
+    Anti-leakage rule: every feature for day ``i`` is computed from strictly
+    past information only.  In particular ``dwell_since_update`` uses the
+    last *past* update (a change strictly before day ``i``); the current
+    day's label is only folded into ``last_update`` after the row has been
+    emitted, so it can serve the *next* day (teacher forcing with past-only
+    inputs).
+    """
     rows = []
     for (g, m), part in labels.groupby(["WELL_GROUP_NAME", "PROD_INDICATOR"]):
         part = part.sort_values("PROD_DATE")
@@ -164,25 +172,26 @@ def _transition_frame(labels, raw):
         last_update = None
         for i in range(1, len(y)):
             gap = (d[i] - d[i - 1]).days
+            if gap == 1:
+                feats = raw.get((g, m), {})
+                dwell = ((d[i] - last_update).days
+                         if last_update is not None else 999)
+                rows.append(dict(
+                    g=str(g), m=str(m), date=d[i], y_prev=y[i - 1],
+                    y_next=y[i], is_update=int(y[i] != y[i - 1]),
+                    dy=y[i] - y[i - 1],
+                    dwell_days=gap,
+                    dwell_since_update=dwell,
+                    dom=d[i].day, dow=d[i].dayofweek,
+                    is_month_start=int(d[i].day == 1),
+                    is_month_end=int(d[i].is_month_end),
+                    days_since_month_start=d[i].day - 1,
+                    **{k: _lookup(feats.get(k), d[i]) for k in
+                       ("dlogvol1", "dlogvol7", "active", "dprod7")}))
+            # fold the current-day update into the state only *after* the
+            # row's features were produced
             if y[i] != y[i - 1]:
                 last_update = d[i]
-            if gap != 1:
-                continue
-            t_prev = d[i - 1]
-            feats = raw.get((g, m), {})
-            rows.append(dict(
-                g=str(g), m=str(m), date=d[i], y_prev=y[i - 1],
-                y_next=y[i], is_update=int(y[i] != y[i - 1]),
-                dy=y[i] - y[i - 1],
-                dwell_days=gap,
-                dwell_since_update=((d[i] - last_update).days
-                                    if last_update is not None else 999),
-                dom=d[i].day, dow=d[i].dayofweek,
-                is_month_start=int(d[i].day == 1),
-                is_month_end=int(d[i].is_month_end),
-                days_since_month_start=d[i].day - 1,
-                **{k: _lookup(feats.get(k), t_prev) for k in
-                   ("dlogvol1", "dlogvol7", "active", "dprod7")}))
     return pd.DataFrame(rows)
 
 

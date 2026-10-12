@@ -1,5 +1,5 @@
 {
-  "date": "2026-10-12 20:21:37",
+  "date": "2026-10-12 20:59:24",
   "args": {
     "data_dir": "./data",
     "out": "v3/results/r12_program_audit.json"
@@ -191,9 +191,9 @@
         "julsep_to_dense": 0.4873
       },
       "raw": {
-        "id_to_sel": 0.5059,
-        "id_to_dense": 0.5098,
-        "julsep_to_dense": 0.5087
+        "id_to_sel": 0.5119,
+        "id_to_dense": 0.4982,
+        "julsep_to_dense": 0.4902
       },
       "state": {
         "id_to_sel": 0.6216,
@@ -201,14 +201,14 @@
         "julsep_to_dense": 0.5705
       },
       "calendar_raw": {
-        "id_to_sel": 0.5969,
-        "id_to_dense": 0.4989,
-        "julsep_to_dense": 0.4946
+        "id_to_sel": 0.5978,
+        "id_to_dense": 0.4922,
+        "julsep_to_dense": 0.4861
       },
       "all": {
-        "id_to_sel": 0.6544,
-        "id_to_dense": 0.5716,
-        "julsep_to_dense": 0.5724
+        "id_to_sel": 0.6547,
+        "id_to_dense": 0.5705,
+        "julsep_to_dense": 0.5688
       }
     },
     "update_day_perm_null": {
@@ -217,20 +217,20 @@
         "null_p95": 0.5339
       },
       "raw": {
-        "null_mean": 0.4968,
-        "null_p95": 0.523
+        "null_mean": 0.4936,
+        "null_p95": 0.509
       },
       "state": {
         "null_mean": 0.6216,
         "null_p95": 0.6216
       },
       "calendar_raw": {
-        "null_mean": 0.4893,
-        "null_p95": 0.545
+        "null_mean": 0.4972,
+        "null_p95": 0.5366
       },
       "all": {
-        "null_mean": 0.5667,
-        "null_p95": 0.6046
+        "null_mean": 0.5751,
+        "null_p95": 0.5973
       }
     },
     "post_update_value": {
@@ -242,9 +242,9 @@
       },
       "raw": {
         "n": 1502,
-        "short_agreement": 0.6511,
+        "short_agreement": 0.6059,
         "persistence_short_agreement": 0.7636,
-        "exact": 0.0027
+        "exact": 0.0067
       },
       "state": {
         "n": 1502,
@@ -254,15 +254,15 @@
       },
       "calendar_raw": {
         "n": 1502,
-        "short_agreement": 0.6458,
+        "short_agreement": 0.6025,
         "persistence_short_agreement": 0.7636,
-        "exact": 0.0027
+        "exact": 0.0067
       },
       "all": {
         "n": 1502,
-        "short_agreement": 0.725,
+        "short_agreement": 0.7091,
         "persistence_short_agreement": 0.7636,
-        "exact": 0.0047
+        "exact": 0.004
       }
     }
   },
@@ -452,5 +452,5 @@
     },
     "rule": "adjacent-label-day pairs only; sparse months are never filled as 'unchanged'"
   },
-  "runtime_s": 23.2
+  "runtime_s": 23.7
 }

@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-12 20:37:41｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-12 22:08:09｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -543,21 +543,23 @@ R12-A 标签生成程序指纹审计（识别 07-08 / 选择 09 / 跨时代 01-0
 | 更新日 AUC | id→09 | id→dense | jul-sep→dense |
 |---|---|---|---|
 | calendar | 0.5828 | 0.4821 | 0.4873 |
-| raw | 0.5059 | 0.5098 | 0.5087 |
+| raw | 0.5119 | 0.4982 | 0.4902 |
 | state | 0.6216 | 0.5705 | 0.5705 |
-| calendar_raw | 0.5969 | 0.4989 | 0.4946 |
-| all | 0.6544 | 0.5716 | 0.5724 |
+| calendar_raw | 0.5978 | 0.4922 | 0.4861 |
+| all | 0.6547 | 0.5705 | 0.5688 |
 
-- 更新后数值：短段一致性 0.725 vs persistence 0.7636；exact 0.0047 → 新数值不可预测
+- 更新后数值：短段一致性 0.7091 vs persistence 0.7636；exact 0.004 → 新数值不可预测
 - 同步日无统一映射（Δy top share 0.17–0.32，±1 各半）；日期规则前滚预测同步日 AUC=0.2
 
-R12-B 受限程序搜索（量化状态机；门控 2025-07..08 拟合、阈值 09 月选择、A-like 确认）：
+R12-B 受限程序搜索（量化状态机，无泄漏重训；门控 2025-07..08 拟合、阈值 09 月选择、A-like 确认）：
 
-- selection_2025_09: 程序 48.7196 vs persistence 48.7196（完全坍缩为 persistence）；oracle 更新上界 89.2366（更新率 0.2483）
-- confirmatory_alike: 程序 46.5224 vs persistence 46.5224（完全坍缩为 persistence）；oracle 更新上界 89.544（更新率 0.2511）
-- 负控制（打乱日历）：46.1131
+- 门控 AUC：09 0.7308 / alike 0.6521；阈值 0.8
+- selection_2025_09: 程序 48.7196 vs persistence 48.7196；teacher-forced oracle 诊断 89.2366；门控开启率 0.0
+- confirmatory_alike: 程序 46.7856 vs persistence 46.5224；teacher-forced oracle 诊断 89.544；门控开启率 0.0
+  - 同 6655 行基线（full template 6655 行，缺失键 0）：GBDT 62.2727 / TM 62.4822 / Mantis 62.883 / jointrank 61.2717
+- A-like τ 曲线（诊断）：{'0.05': 45.3737, '0.10': 45.648, '0.20': 45.574, '0.40': 46.7665, '0.80': 46.7856}
 
-- 判定：A-like 46.5 << 70 门槛（R12-C）；全部空间在不可预测的新数值中 → 不再投入；四个定义问题升级为最高优先级。
+- 判定：修复后仍远低于门槛（R12-C A-like ≥70 未达，同网格 GBDT 62.27 / Mantis 62.88）；R12 按原门槛关闭；四个定义问题升级为最高优先级。
 
 | 项 | 状态 | 说明 |
 |----|------|------|
@@ -678,6 +680,8 @@ R12-B 受限程序搜索（量化状态机；门控 2025-07..08 拟合、阈值 
 | r9-p0-global-factor | contiguous future-date holdouts: era1 08-23..09-30 / A-like 01-14..02-28 / Feb 02-01..02-28 | factor best A-like 58.77; primary 53.8111 (persist 58.6202) | negative | Cross-group covariance is real (T1 same-day switch lift 1.57 p=.005; T2 AR1-residual top-e |
 | r10-p0-label-fingerprint | identification 2025-07..09 / calibration 2026-01-01..13 / evaluation 2026-01-14..02-28 (read once) | best candidate eval score 46.03 (trailing) / 45.27 (centered) vs persistence 46.02 on the same rows; GBDT reference 62.27 | negative | All pre-registered mechanism families falsified: identification exact <=8% within the cycl |
 | r11-p0-future-raw | A-like 2026-01-13->02-28 (primary) + robustness origin 2026-01-27->02-28; raw visible through 2026-02-28 only (no evaluation labels ever used as features) | full 62.38 / origin 63.09 / target 61.19 / pm14 62.14; controls 62.07-63.00; Mantis reference 62.88; gate threshold 65.88 | negative | Future raw adds no information: full-target bootstrap +0.86 [0.37,1.37] but the corrupted  |
+| r12-a-label-program-audit | identification 2025-07..08 / selection 2025-09 / cross-era 2026-01..02 (exposed) | update-day AUC id->09 all=0.654 (null p95 0.605) but id->dense 0.572; post-update value exact 0.005 | negative | Era shifts are real within the same groups (44/45 60/13 -> 157/442; 6-spike concentrated i |
+| r12-b-quantized-program-search | gate fit 2025-07..08; tau on 2025-09; confirmatory A-like 2026-01-14..02-28 (exposed) | selection 48.72 = persistence 48.72; A-like 46.52 = 46.52; control 46.11; oracle ceiling 89.2/89.5 | negative | The state machine collapses to persistence (tuned tau never opens the gate); the oracle-up |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 
