@@ -70,7 +70,7 @@ def raw_channels(ia, pa, group, indicator, origin, hist_grid):
 
 
 def build_samples(labels, origin, cutoff, groups=None, log=None, ia=None,
-                  pa=None):
+                  pa=None, target_raw=False):
     """Per (group, indicator) history tensor + future targets."""
     origin = pd.Timestamp(origin)
     cutoff = pd.Timestamp(cutoff)
@@ -110,6 +110,9 @@ def build_samples(labels, origin, cutoff, groups=None, log=None, ia=None,
             lastv, last_age = 1.5, 1.0
         last_feat = np.array([lastv / 45.0, float(lastv <= 3), last_age],
                              dtype=np.float32)
+        xf = np.zeros((HORIZON, 9 if target_raw else 0), dtype=np.float32)
+        if target_raw and ia is not None and pa is not None:
+            xf = target_raw_features(ia, pa, str(g), str(m), fut_grid)
         yv = np.full(HORIZON, -1, dtype=np.int64)
         ym = np.zeros(HORIZON, dtype=np.float32)
         for i, d in enumerate(fut_grid):
@@ -120,11 +123,47 @@ def build_samples(labels, origin, cutoff, groups=None, log=None, ia=None,
             continue
         samples.append(dict(origin=str(origin.date()), group=str(g),
                             indicator=str(m), x=x, yv=yv, ym=ym,
-                            last=last_feat))
+                            last=last_feat, xf=xf))
     if log:
         log(f"[hlf] {origin.date()}->{cutoff.date()}: {len(samples)} series, "
             f"{int(sum(s['ym'].sum() for s in samples))} target rows")
     return samples
+
+
+def target_raw_features(ia, pa, group, indicator, target_dates):
+    """Causal raw covariates at each target date (K=9 per horizon row)."""
+    series = {}
+    for src, col in ((ia, "INJ_VOL_DAILY"), (ia, "STEAM_INJ_PRES"),
+                     (pa, indicator)):
+        try:
+            series[col] = src.loc[group, col].sort_index().astype(float)
+        except KeyError:
+            series[col] = None
+    out = np.zeros((len(target_dates), 9), dtype=np.float32)
+    for i, d in enumerate(target_dates):
+        d = pd.Timestamp(d)
+        feats = []
+        for col in ("INJ_VOL_DAILY", "STEAM_INJ_PRES", indicator):
+            s = series.get(col)
+            if s is None:
+                feats += [0.0, 0.0, 0.0]
+                continue
+            s = s[s.index <= d]
+            if col == "INJ_VOL_DAILY":
+                s = np.log1p(np.clip(s, 0, None))
+            tail7 = s.tail(7)
+            tail30 = s.tail(30)
+            m7 = (float(np.nanmean(tail7)) if tail7.notna().any() else 0.0)
+            m30 = (float(np.nanmean(tail30)) if tail30.notna().any()
+                   else m7)
+            prev7 = s.tail(14).head(7)
+            d7 = (float(np.nanmean(tail7) - np.nanmean(prev7))
+                  if len(s) >= 14 and tail7.notna().any() and prev7.notna().any()
+                  else 0.0)
+            feats += [m7, m30, d7]
+        out[i] = np.nan_to_num(np.asarray(feats, dtype=np.float32),
+                               nan=0.0, posinf=0.0, neginf=0.0)
+    return out
 
 
 def group_batches(samples):
@@ -133,32 +172,38 @@ def group_batches(samples):
     for s in samples:
         by_key.setdefault((s["origin"], s["group"]), {})[s["indicator"]] = s
     n_ch = samples[0]["x"].shape[1]
-    keys, xs, yvs, yms, lasts = [], [], [], [], []
+    n_tgt = samples[0]["xf"].shape[1]
+    keys, xs, yvs, yms, lasts, xfs = [], [], [], [], [], []
     for key, parts in by_key.items():
         x = np.zeros((len(INDICATORS), HIST_DAYS, n_ch), dtype=np.float32)
         yv = np.full((len(INDICATORS), HORIZON), -1, dtype=np.int64)
         ym = np.zeros((len(INDICATORS), HORIZON), dtype=np.float32)
         last = np.zeros((len(INDICATORS), 3), dtype=np.float32)
+        xf = np.zeros((len(INDICATORS), HORIZON, n_tgt), dtype=np.float32)
         for i, ind in enumerate(INDICATORS):
             if ind in parts:
                 x[i] = parts[ind]["x"]
                 yv[i] = parts[ind]["yv"]
                 ym[i] = parts[ind]["ym"]
                 last[i] = parts[ind]["last"]
+                xf[i] = parts[ind]["xf"]
         keys.append(key)
         xs.append(x)
         yvs.append(yv)
         yms.append(ym)
         lasts.append(last)
+        xfs.append(xf)
     return dict(keys=keys, x=np.stack(xs), yv=np.stack(yvs),
-                ym=np.stack(yms), last=np.stack(lasts))
+                ym=np.stack(yms), last=np.stack(lasts), xf=np.stack(xfs))
 
 
 class HLFNet(nn.Module):
-    def __init__(self, d=64, n_groups=140, n_ind=5, dropout=0.1, n_in=4):
+    def __init__(self, d=64, n_groups=140, n_ind=5, dropout=0.1, n_in=4,
+                 n_tgt=0):
         super().__init__()
         self.ind_emb = nn.Embedding(n_ind, 8)
         self.group_emb = nn.Embedding(n_groups, 16)
+        self.n_tgt = n_tgt
         self.inp = nn.Conv1d(n_in, d, 5, padding=2)
         self.conv = nn.Sequential(
             nn.Conv1d(d, d, 5, padding=2), nn.GELU(),
@@ -170,11 +215,11 @@ class HLFNet(nn.Module):
         self.cross = nn.TransformerEncoder(layer, num_layers=2)
         self.horizon_emb = nn.Embedding(HORIZON, 16)
         self.head = nn.Sequential(
-            nn.Linear(d + 8 + 16 + 16 + 3, 128), nn.GELU(),
+            nn.Linear(d + 8 + 16 + 16 + 3 + n_tgt, 128), nn.GELU(),
             nn.Dropout(dropout), nn.Linear(128, N_CLASSES + 1))
 
-    def forward(self, x, group_ids, last):
-        # x: (B, 5, T, 4); last: (B, 5, 3)
+    def forward(self, x, group_ids, last, xf=None):
+        # x: (B, 5, T, 4); last: (B, 5, 3); xf: (B, 5, H, n_tgt)
         b, n_ind, t, c = x.shape
         z = x.reshape(b * n_ind, t, c).transpose(1, 2)
         z = F.gelu(self.inp(z))
@@ -191,7 +236,10 @@ class HLFNet(nn.Module):
         ind = self.ind_emb.weight[None, :, None, :].expand(
             b, n_ind, HORIZON, self.ind_emb.weight.shape[-1])
         lf = last[:, :, None, :].expand(b, n_ind, HORIZON, 3)
-        out = self.head(torch.cat([tok, g, h, ind, lf], dim=-1))
+        parts = [tok, g, h, ind, lf]
+        if self.n_tgt > 0 and xf is not None:
+            parts.append(xf)
+        out = self.head(torch.cat(parts, dim=-1))
         return out  # (B, 5, H, 47): 0 = segment logit, 1..46 = classes
 
 
@@ -202,14 +250,16 @@ def _batch_tensors(batch, groups_index, device):
     yv = torch.from_numpy(batch["yv"]).to(device)
     ym = torch.from_numpy(batch["ym"]).to(device)
     last = torch.from_numpy(batch["last"]).to(device)
-    return x, gid, yv, ym, last
+    xf = torch.from_numpy(batch["xf"]).to(device)
+    return x, gid, yv, ym, last, xf
 
 
 def train_model(train_data, groups_index, epochs=60, batch_groups=16,
-                lr=1e-3, device="cuda", log=None, seed=42):
+                lr=1e-3, device="cuda", log=None, seed=42, d=64):
     torch.manual_seed(seed)
-    net = HLFNet(n_groups=len(groups_index),
-                 n_in=train_data["x"].shape[-1]).to(device)
+    net = HLFNet(d=d, n_groups=len(groups_index),
+                 n_in=train_data["x"].shape[-1],
+                 n_tgt=train_data["xf"].shape[-1]).to(device)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-4)
     n = len(train_data["keys"])
     rng = np.random.default_rng(seed)
@@ -224,11 +274,13 @@ def train_model(train_data, groups_index, epochs=60, batch_groups=16,
             batch = dict(keys=[train_data["keys"][j] for j in idx],
                          x=train_data["x"][idx], yv=train_data["yv"][idx],
                          ym=train_data["ym"][idx],
-                         last=train_data["last"][idx])
-            x, gid, yv, ym, last = _batch_tensors(batch, groups_index, device)
+                         last=train_data["last"][idx],
+                         xf=train_data["xf"][idx])
+            x, gid, yv, ym, last, xf = _batch_tensors(batch, groups_index,
+                                                      device)
             with torch.autocast(device_type=device, dtype=amp_dtype,
                                 enabled=use_amp):
-                out = net(x, gid, last)
+                out = net(x, gid, last, xf)
             out = out.float()
             seg_logit = out[..., 0]
             val_logit = out[..., 1:]
@@ -243,6 +295,7 @@ def train_model(train_data, groups_index, epochs=60, batch_groups=16,
                 loss = loss + (ce * ym).sum() / ym.sum().clamp_min(1)
             opt.zero_grad(set_to_none=True)
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             opt.step()
             tot += float(loss)
             steps += 1
@@ -252,21 +305,37 @@ def train_model(train_data, groups_index, epochs=60, batch_groups=16,
 
 
 @torch.inference_mode()
-def predict(net, data, groups_index, device):
+def predict_probs(net, data, groups_index, device):
     net.eval()
-    x, gid, _, _, last = _batch_tensors(data, groups_index, device)
+    x, gid, _, _, last, xf = _batch_tensors(data, groups_index, device)
     use_amp = device == "cuda"
     amp_dtype = (torch.bfloat16 if use_amp and torch.cuda.is_bf16_supported()
                  else torch.float16)
     with torch.autocast(device_type=device, dtype=amp_dtype, enabled=use_amp):
-        out = net(x, gid, last).float().cpu().numpy()
-    p_short = 1.0 / (1.0 + np.exp(-out[..., 0]))
-    val = out[..., 1:].argmax(-1)
-    return p_short, val
+        out = net(x, gid, last, xf).float().cpu()
+    p_short = torch.sigmoid(out[..., 0]).numpy()
+    probs = torch.softmax(out[..., 1:], dim=-1).numpy()
+    return p_short, probs
 
 
-def evaluate(net, eval_data, groups_index, device, log):
-    p_short, val = predict(net, eval_data, groups_index, device)
+def predict_ensemble(nets, data, groups_index, device):
+    ps, cs = [], []
+    for net in nets:
+        p, c = predict_probs(net, data, groups_index, device)
+        ps.append(p)
+        cs.append(c)
+    return np.mean(ps, axis=0), np.mean(cs, axis=0)
+
+
+def evaluate(nets, eval_data, groups_index, device, log):
+    p_short, probs = predict_ensemble(nets, eval_data, groups_index, device)
+    # soft short value: expectation over the 0..3 classes (argmax over all
+    # 46 classes is far too crude for the 30-point short MAE term)
+    ks4 = np.arange(4, dtype=np.float64)
+    mass = probs[..., :4].sum(-1)
+    exp_short = (probs[..., :4] * ks4).sum(-1) / np.maximum(mass, 1e-6)
+    exp_short = np.where(mass > 1e-3, exp_short, 1.0)
+    val = exp_short
     y_list, p_list, v_list, lead_list, ind_list = [], [], [], [], []
     for gi, key in enumerate(eval_data["keys"]):
         for i, ind in enumerate(INDICATORS):
@@ -297,11 +366,25 @@ def evaluate(net, eval_data, groups_index, device, log):
         m = inds == ind
         per_ind[ind] = round(float(np.mean(
             (values[m] <= 3) == (y[m] <= 3))), 4)
+    short_m = y <= 3
+    short_vals = np.clip(v, 0, 3)
+    best = None
+    for thr in np.arange(0.15, 0.76, 0.05):
+        v_t = threshold_decision(p, short_vals, float(thr),
+                                 FROZEN_RULE["long_value"])
+        met_t = official_score(y, v_t)
+        if best is None or met_t["score"] > best:
+            best = met_t["score"]
+    oracle = round(float(best), 4) if best is not None else None
     out = dict(rows=int(len(y)), short_rate=round(float(np.mean(y <= 3)), 4),
                score=round(met["score"], 4),
                segment_accuracy=round(met["segment_accuracy"], 4),
                short_mae=round(met["short_mae"], 4),
                long_mae=round(met["long_mae"], 4),
+               short_as_long_rate=round(float(np.mean(values[short_m] > 3)), 4),
+               long_as_short_rate=round(float(np.mean(values[~short_m] <= 3)),
+                                        4),
+               oracle_score=oracle,
                per_lead_segment_accuracy=per_lead,
                per_indicator_segment_accuracy=per_ind)
     if log:
@@ -321,6 +404,13 @@ def main():
     ap.add_argument("--eval", action="store_true")
     ap.add_argument("--raw", action="store_true",
                     help="P2: add the 9 raw covariate channels")
+    ap.add_argument("--target-raw", action="store_true",
+                    help="add the 9 causal raw features at each target date")
+    ap.add_argument("--train-start", default="2025-05-01",
+                    help="first training origin (7-day stride to the cutoff)")
+    ap.add_argument("--seeds", default="42",
+                    help="comma-separated training seeds (ensemble)")
+    ap.add_argument("--d", type=int, default=64, help="model width")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -344,26 +434,46 @@ def main():
     groups_index = {g: i for i, g in enumerate(all_groups)}
     t0 = time.time()
     train_samples = []
-    train_origins = pd.date_range("2025-05-01", TRAIN_CUTOFF, freq="7D")
+    train_origins = pd.date_range(args.train_start, TRAIN_CUTOFF, freq="7D")
     for o in train_origins:
         train_samples += build_samples(labels, o, TRAIN_CUTOFF, log=None,
-                                       ia=ia, pa=pa)
+                                       ia=ia, pa=pa,
+                                       target_raw=args.target_raw)
     train_data = group_batches(train_samples)
     log(f"[hlf] training scenes: {len(train_data['keys'])} groups "
         f"({len(train_origins)} origins, cutoff {TRAIN_CUTOFF}) "
         f"({time.time() - t0:.0f}s)")
     eval_samples = build_samples(labels, EVAL_ORIGIN, EVAL_CUTOFF,
-                                 groups=dense_groups, log=log, ia=ia, pa=pa)
+                                 groups=dense_groups, log=log, ia=ia, pa=pa,
+                                 target_raw=args.target_raw)
     eval_data = group_batches(eval_samples)
+    if args.target_raw and train_data["xf"].shape[-1] > 0:
+        # standardise the target-date raw features with training-target
+        # statistics only (no eval-period information)
+        mask = train_data["ym"] > 0
+        flat = np.nan_to_num(train_data["xf"][mask], nan=0.0)
+        mu = flat.mean(axis=0)
+        sd = flat.std(axis=0) + 1e-6
+        train_data["xf"] = np.clip((np.nan_to_num(train_data["xf"])
+                                    - mu) / sd, -5, 5)
+        eval_data["xf"] = np.clip((np.nan_to_num(eval_data["xf"])
+                                   - mu) / sd, -5, 5)
     if args.train:
-        net = train_model(train_data, groups_index, epochs=args.epochs,
-                          device=args.device, log=log, seed=args.seed)
-        torch.save(dict(state=net.state_dict(), groups=groups_index,
-                        n_in=train_data["x"].shape[-1]),
+        seeds = [int(s) for s in args.seeds.split(",")]
+        nets = []
+        for seed in seeds:
+            net = train_model(train_data, groups_index, epochs=args.epochs,
+                              device=args.device, log=log, seed=seed,
+                              d=args.d)
+            nets.append(net)
+        torch.save(dict(states=[n.state_dict() for n in nets],
+                        groups=groups_index,
+                        n_in=train_data["x"].shape[-1],
+                        n_tgt=train_data["xf"].shape[-1], d=args.d),
                    out / "hlf_model.pt")
         log("[hlf] model saved")
         if args.eval:
-            res = evaluate(net, eval_data, groups_index, args.device, log)
+            res = evaluate(nets, eval_data, groups_index, args.device, log)
             (out / "hlf_eval.json").write_text(
                 json.dumps(dict(date=pd.Timestamp.now().strftime("%F %T"),
                                 args=vars(args), eval=res),
@@ -371,10 +481,19 @@ def main():
                 encoding="utf8")
     elif args.eval:
         ck = torch.load(out / "hlf_model.pt", weights_only=False)
-        net = HLFNet(n_groups=len(ck["groups"]), n_in=ck.get("n_in", 4)
-                     ).to(args.device)
-        net.load_state_dict(ck["state"])
-        res = evaluate(net, eval_data, groups_index, args.device, log)
+        nets = []
+        for st in ck["states"]:
+            net = HLFNet(d=ck.get("d", 64), n_groups=len(ck["groups"]),
+                         n_in=ck.get("n_in", 4),
+                         n_tgt=ck.get("n_tgt", 0)).to(args.device)
+            net.load_state_dict(st)
+            nets.append(net)
+        res = evaluate(nets, eval_data, groups_index, args.device, log)
+        (out / "hlf_eval.json").write_text(
+            json.dumps(dict(date=pd.Timestamp.now().strftime("%F %T"),
+                            args=vars(args), eval=res),
+                       indent=2, ensure_ascii=False),
+            encoding="utf8")
         print(json.dumps(res, indent=2, ensure_ascii=False))
 
 

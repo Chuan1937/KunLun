@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-11 23:24:39｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-12 09:51:10｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -463,9 +463,12 @@ R8 P1/P2/P3 HLF-Net（标签轨迹预测，A-like 主原点；训练仅见 origi
 | P1 label-only (4 channels) | 56.81 | 0.5953 | 0.7952 | 0.7027 | 0.6486 | 0.5993 | 0.4518 |
 | P2 label+raw (13 channels) | 57.27 | 0.6267 | 0.7505 | 0.6947 | 0.6314 | 0.6015 | 0.5649 |
 | P3 label+raw+persistence prior (16 ch) | 56.28 | 0.5916 | 0.84 | 0.684 | 0.5876 | 0.5587 | 0.4767 |
+| dense-only origins, 1 seed, soft short | 57.51 | 0.6553 | 0.841 | 0.74 | 0.6505 | 0.6111 | 0.5763 |
+| 3-seed ensemble, all origins, soft short | 59.17 | 0.6326 | 0.881 | 0.7267 | 0.641 | 0.614 | 0.5041 |
+| dense-only + target-date raw (9 causal feats), 1 seed | 58.24 | 0.6505 | 0.819 | 0.7307 | 0.6667 | 0.6185 | 0.5645 |
 
 - 同窗参照：persistence 46.79 / GBDT 62.27 / TM 62.48 / Mantis 62.88 / jointrank 61.27；**门槛 = jointrank + 4**。
-- 结论：HLF beats the label-only baselines by ~+10 but stays 4-6 points below the GBDT/frozen-head family; the +4 gate is not met. Per R8 the line continues only with a clear improvement path (dense-only training, FM auxiliary features) - reported honestly as not yet there.
+- 结论：After tuning (dense-only origins, 3-seed ensemble, persistence prior, target-date raw covariates), the best HLF is 59.17 vs GBDT 62.27 and the gate jointrank+4 = 65.3: the R8 +4 gate is not met. HLF closes to ~-3 of GBDT but the trajectory formulation does not yet beat the engineered-feature GBDT; per the R8 decision rule the line stops as a 75 attack and is kept as a negative result.
 
 | 项 | 状态 | 说明 |
 |----|------|------|
@@ -582,6 +585,7 @@ R8 P1/P2/P3 HLF-Net（标签轨迹预测，A-like 主原点；训练仅见 origi
 | r7-crossind-features | F1,F2,F3 | F2 64.02 / F3 59.32 | negative | Cross-indicator features add nothing: cross-v2-st vs gbdt F2 64.02/64.14 (AUC 0.7638/0.765 |
 | r7-capacity-sweep | F3 | 59.16-59.44 (best variants) | negative | Capacity saturated: best AUC 0.7050 (+0.013 vs base 0.6924) but decision score does not im |
 | r8-p1p2-hlf-net | A-like 2026-01-13 (46d) | P1 56.81 / P2 57.27 / P3 56.28 | negative | HLF beats label-only baselines by ~+10 but stays 4-6 below gbdt/jointrank; +4 gate not met |
+| r8-hlf-tuning | A-like 2026-01-13 (46d) | best 59.17 (ensemble) | negative | Best HLF 59.17 vs GBDT 62.27 and gate 65.3; not met. Ensemble +1.9 over single seed; dense |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

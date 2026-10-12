@@ -1,11 +1,12 @@
 """Unit tests for the R8 P1 HLF-Net label-trajectory probe (synthetic)."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import torch
 
 from v3.hlf_probe import (HORIZON, HLFNet, build_samples, group_batches,
-                          predict, train_model)
+                          predict_probs, train_model)
 
 
 def _labels():
@@ -57,7 +58,8 @@ def test_hlfnet_forward_shapes_and_training_smoke():
     assert out.shape == (2, 5, HORIZON, 47)
     trained = train_model(data, groups_index, epochs=2, batch_groups=2,
                           device="cpu", log=None, seed=0)
-    p, v = predict(trained, data, groups_index, "cpu")
+    p, c = predict_probs(trained, data, groups_index, "cpu")
     assert p.shape == (2, 5, HORIZON)
     assert ((p >= 0) & (p <= 1)).all()
-    assert v.shape == (2, 5, HORIZON)
+    assert c.shape == (2, 5, HORIZON, 46)
+    assert np.allclose(c.sum(-1), 1.0, atol=1e-4)

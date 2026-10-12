@@ -37,6 +37,42 @@
         "22-30d": 0.5587,
         "31-46d": 0.4767
       }
+    },
+    {
+      "name": "dense-only origins, 1 seed, soft short",
+      "score": 57.51,
+      "acc": 0.6553,
+      "per_lead": {
+        "1-7d": 0.841,
+        "8-14d": 0.74,
+        "15-21d": 0.6505,
+        "22-30d": 0.6111,
+        "31-46d": 0.5763
+      }
+    },
+    {
+      "name": "3-seed ensemble, all origins, soft short",
+      "score": 59.17,
+      "acc": 0.6326,
+      "per_lead": {
+        "1-7d": 0.881,
+        "8-14d": 0.7267,
+        "15-21d": 0.641,
+        "22-30d": 0.614,
+        "31-46d": 0.5041
+      }
+    },
+    {
+      "name": "dense-only + target-date raw (9 causal feats), 1 seed",
+      "score": 58.24,
+      "acc": 0.6505,
+      "per_lead": {
+        "1-7d": 0.819,
+        "8-14d": 0.7307,
+        "15-21d": 0.6667,
+        "22-30d": 0.6185,
+        "31-46d": 0.5645
+      }
     }
   ],
   "references": {
@@ -48,5 +84,5 @@
     "jointrank": 61.27
   },
   "gate": "R8 requires >= +4 over final_jointrank (61.27) on the A-like window",
-  "conclusion": "HLF beats the label-only baselines by ~+10 but stays 4-6 points below the GBDT/frozen-head family; the +4 gate is not met. Per R8 the line continues only with a clear improvement path (dense-only training, FM auxiliary features) - reported honestly as not yet there."
+  "conclusion": "After tuning (dense-only origins, 3-seed ensemble, persistence prior, target-date raw covariates), the best HLF is 59.17 vs GBDT 62.27 and the gate jointrank+4 = 65.3: the R8 +4 gate is not met. HLF closes to ~-3 of GBDT but the trajectory formulation does not yet beat the engineered-feature GBDT; per the R8 decision rule the line stops as a 75 attack and is kept as a negative result."
 }
