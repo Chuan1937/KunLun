@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-12 18:02:35｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-12 20:37:41｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -534,6 +534,31 @@ R11 P0 全时域未来 raw 审计（同 GBDT 头/同训练样本/3 种子；规�
 - 次原点 2026-01-27：target 63.3969 / full 63.3808（Δ≈0）
 - 门槛：GO = **False**（full 62.3787 < 65.88；15-46d Δ=0.0115 < +0.05）→ 按 R11 停止线不训练 Bi-Encoder；建议向主办方核实标签定义与未来 raw 合规性。
 
+### R12 标签生成器反向工程（程序合成前置否证）
+
+R12-A 标签生成程序指纹审计（识别 07-08 / 选择 09 / 跨时代 01-02 已暴露）：
+
+- 同组跨时代 44/45：jul_sep 60/13 → dense 157/442（同组内反转，非 Simpson 混淆）；6 尖峰集中在少数组（G081 30%）
+
+| 更新日 AUC | id→09 | id→dense | jul-sep→dense |
+|---|---|---|---|
+| calendar | 0.5828 | 0.4821 | 0.4873 |
+| raw | 0.5059 | 0.5098 | 0.5087 |
+| state | 0.6216 | 0.5705 | 0.5705 |
+| calendar_raw | 0.5969 | 0.4989 | 0.4946 |
+| all | 0.6544 | 0.5716 | 0.5724 |
+
+- 更新后数值：短段一致性 0.725 vs persistence 0.7636；exact 0.0047 → 新数值不可预测
+- 同步日无统一映射（Δy top share 0.17–0.32，±1 各半）；日期规则前滚预测同步日 AUC=0.2
+
+R12-B 受限程序搜索（量化状态机；门控 2025-07..08 拟合、阈值 09 月选择、A-like 确认）：
+
+- selection_2025_09: 程序 48.7196 vs persistence 48.7196（完全坍缩为 persistence）；oracle 更新上界 89.2366（更新率 0.2483）
+- confirmatory_alike: 程序 46.5224 vs persistence 46.5224（完全坍缩为 persistence）；oracle 更新上界 89.544（更新率 0.2511）
+- 负控制（打乱日历）：46.1131
+
+- 判定：A-like 46.5 << 70 门槛（R12-C）；全部空间在不可预测的新数值中 → 不再投入；四个定义问题升级为最高优先级。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -652,6 +677,7 @@ R11 P0 全时域未来 raw 审计（同 GBDT 头/同训练样本/3 种子；规�
 | r8-hlf-tuning | A-like 2026-01-13 (46d) | best 59.17 (ensemble) | negative | Best HLF 59.17 vs GBDT 62.27 and gate 65.3; not met. Ensemble +1.9 over single seed; dense |
 | r9-p0-global-factor | contiguous future-date holdouts: era1 08-23..09-30 / A-like 01-14..02-28 / Feb 02-01..02-28 | factor best A-like 58.77; primary 53.8111 (persist 58.6202) | negative | Cross-group covariance is real (T1 same-day switch lift 1.57 p=.005; T2 AR1-residual top-e |
 | r10-p0-label-fingerprint | identification 2025-07..09 / calibration 2026-01-01..13 / evaluation 2026-01-14..02-28 (read once) | best candidate eval score 46.03 (trailing) / 45.27 (centered) vs persistence 46.02 on the same rows; GBDT reference 62.27 | negative | All pre-registered mechanism families falsified: identification exact <=8% within the cycl |
+| r11-p0-future-raw | A-like 2026-01-13->02-28 (primary) + robustness origin 2026-01-27->02-28; raw visible through 2026-02-28 only (no evaluation labels ever used as features) | full 62.38 / origin 63.09 / target 61.19 / pm14 62.14; controls 62.07-63.00; Mantis reference 62.88; gate threshold 65.88 | negative | Future raw adds no information: full-target bootstrap +0.86 [0.37,1.37] but the corrupted  |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 

@@ -1,0 +1,143 @@
+{
+  "date": "2026-10-12 20:30:02",
+  "args": {
+    "data_dir": "./data",
+    "out": "v3/results/r12_program_search.json"
+  },
+  "protocol": {
+    "identification": [
+      "2025-07-01",
+      "2025-08-31"
+    ],
+    "selection": [
+      "2025-09-01",
+      "2025-09-30"
+    ],
+    "confirmatory": [
+      "2026-01-13",
+      "2026-02-28"
+    ],
+    "note": "threshold tuned on 2025-09; A-like exposed in R7-R11 and used as confirmatory only"
+  },
+  "gate": {
+    "n_train": 13945,
+    "coef": {
+      "dom": 0.2906,
+      "dow": 0.006,
+      "is_month_start": 0.5743,
+      "is_month_end": 0.4826,
+      "days_since_month_start": -0.275,
+      "state": 0.0046,
+      "dwell_pred": -10.6701,
+      "dlogvol1": -0.0969,
+      "dlogvol7": -0.013,
+      "active": -0.07,
+      "dprod7": 0.0024
+    },
+    "modes": {
+      "LIQ_PROD_DAILY|short=True": -1,
+      "LIQ_PROD_DAILY|short=False": 1,
+      "OIL_PROD_DAILY|short=True": 1,
+      "OIL_PROD_DAILY|short=False": 1,
+      "WATER_CUT|short=True": -1,
+      "WATER_CUT|short=False": 1,
+      "WH_TEMP|short=True": -1,
+      "WH_TEMP|short=False": 1,
+      "MAX_TUBING_PRES|short=True": 1,
+      "MAX_TUBING_PRES|short=False": -1
+    }
+  },
+  "threshold_selection": {
+    "tau": 0.1,
+    "sep_score": 48.7196
+  },
+  "selection_2025_09": {
+    "program": {
+      "rows": 7375,
+      "score": 48.7196,
+      "segment_accuracy": 0.6903,
+      "short_mae": 9.7906,
+      "long_mae": 13.4935,
+      "per_lead_acc": {
+        "1-7d": 0.8437,
+        "8-14d": 0.7629,
+        "15-21d": 0.64,
+        "22-30d": 0.5512,
+        "15-46d": 0.591
+      }
+    },
+    "persistence": {
+      "score": 48.7196,
+      "segment_accuracy": 0.6903,
+      "short_mae": 9.7906,
+      "long_mae": 13.4935
+    },
+    "oracle_update_ceiling": {
+      "score": 89.2366,
+      "segment_accuracy": 0.8991,
+      "update_rows": 1831,
+      "update_rate": 0.2483,
+      "best_constants": {
+        "LIQ_PROD_DAILY": 2,
+        "MAX_TUBING_PRES": 1,
+        "OIL_PROD_DAILY": 4,
+        "WATER_CUT": 4,
+        "WH_TEMP": 4
+      }
+    },
+    "program_vs_persistence": -0.0
+  },
+  "confirmatory_alike": {
+    "program": {
+      "rows": 6570,
+      "score": 46.5224,
+      "segment_accuracy": 0.6566,
+      "short_mae": 14.0423,
+      "long_mae": 14.3742,
+      "per_lead_acc": {
+        "1-7d": 0.8829,
+        "8-14d": 0.748,
+        "15-21d": 0.679,
+        "22-30d": 0.6304,
+        "31-46d": 0.5325,
+        "15-46d": 0.5925
+      }
+    },
+    "persistence": {
+      "score": 46.5224,
+      "segment_accuracy": 0.6566,
+      "short_mae": 14.0423,
+      "long_mae": 14.3742
+    },
+    "oracle_update_ceiling": {
+      "score": 89.544,
+      "segment_accuracy": 0.9218,
+      "update_rows": 1650,
+      "update_rate": 0.2511,
+      "best_constants": {
+        "LIQ_PROD_DAILY": 4,
+        "MAX_TUBING_PRES": 4,
+        "OIL_PROD_DAILY": 4,
+        "WATER_CUT": 4,
+        "WH_TEMP": 4
+      }
+    },
+    "program_vs_persistence": -0.0
+  },
+  "negative_control_shuffled_calendar": {
+    "rows": 6570,
+    "score": 46.1131,
+    "segment_accuracy": 0.6499,
+    "short_mae": 14.0996,
+    "long_mae": 14.4116,
+    "per_lead_acc": {
+      "1-7d": 0.8762,
+      "8-14d": 0.7413,
+      "15-21d": 0.6724,
+      "22-30d": 0.6237,
+      "31-46d": 0.5257,
+      "15-46d": 0.5857
+    }
+  },
+  "runtime_s": 360.7
+}

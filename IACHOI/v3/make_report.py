@@ -959,6 +959,61 @@ def render_r11():
     return "\n".join(lines)
 
 
+def render_r12():
+    """R12 label-generator reverse engineering (audit + constrained search)."""
+    a_path = RESULTS / "r12_program_audit.json"
+    b_path = RESULTS / "r12_program_search.json"
+    if not a_path.exists():
+        return "（尚未生成：`python -m v3.label_program_audit`）"
+    a = json.loads(a_path.read_text(encoding="utf8"))
+    lines = ["R12-A 标签生成程序指纹审计（识别 07-08 / 选择 09 / 跨时代"
+             " 01-02 已暴露）：", ""]
+    c = a["codebook"]
+    lines += [
+        f"- 同组跨时代 44/45：jul_sep {c['same_group_cross_era']['js_44_total']}"
+        f"/{c['same_group_cross_era']['js_45_total']} → dense "
+        f"{c['same_group_cross_era']['dense_44_total']}"
+        f"/{c['same_group_cross_era']['dense_45_total']}（同组内反转，"
+        "非 Simpson 混淆）；6 尖峰集中在少数组（G081 30%）",
+    ]
+    t = a["transitions"]
+    lines += ["", "| 更新日 AUC | id→09 | id→dense | jul-sep→dense |",
+              "|---|---|---|---|"]
+    for name, v in t["update_day_auc"].items():
+        lines.append(f"| {name} | {v['id_to_sel']} | {v['id_to_dense']} | "
+                     f"{v['julsep_to_dense']} |")
+    post = (t.get("post_update_value") or {}).get("all") or {}
+    lines += ["",
+              f"- 更新后数值：短段一致性 {post.get('short_agreement')} vs "
+              f"persistence {post.get('persistence_short_agreement')}；"
+              f"exact {post.get('exact')} → 新数值不可预测",
+              f"- 同步日无统一映射（Δy top share 0.17–0.32，±1 各半）；"
+              f"日期规则前滚预测同步日 AUC="
+              f"{a['sync']['dense_advance_predictability']['rolling_auc_feb']}",
+              ""]
+    if b_path.exists():
+        b = json.loads(b_path.read_text(encoding="utf8"))
+        lines += ["R12-B 受限程序搜索（量化状态机；门控 2025-07..08 拟合、"
+                  "阈值 09 月选择、A-like 确认）：", ""]
+        for name in ("selection_2025_09", "confirmatory_alike"):
+            r = b.get(name)
+            if not r:
+                continue
+            lines.append(
+                f"- {name}: 程序 {r['program']['score']} vs persistence "
+                f"{r['persistence']['score']}（完全坍缩为 persistence）；"
+                f"oracle 更新上界 {r['oracle_update_ceiling']['score']}"
+                f"（更新率 {r['oracle_update_ceiling']['update_rate']}）")
+        ctrl = b.get("negative_control_shuffled_calendar")
+        if ctrl:
+            lines.append(f"- 负控制（打乱日历）：{ctrl['score']}")
+        lines += ["",
+                  "- 判定：A-like 46.5 << 70 门槛（R12-C）；全部空间在"
+                  "不可预测的新数值中 → 不再投入；四个定义问题升级为"
+                  "最高优先级。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -986,6 +1041,7 @@ def main():
         "{{R9_SECTION}}": render_r9(),
         "{{R10_SECTION}}": render_r10(),
         "{{R11_SECTION}}": render_r11(),
+        "{{R12_SECTION}}": render_r12(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),
