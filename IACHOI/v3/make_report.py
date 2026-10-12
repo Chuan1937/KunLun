@@ -1029,6 +1029,58 @@ def render_r12():
     return "\n".join(lines)
 
 
+def render_r13():
+    """R13 regime-shift diagnostics + emphasis-XGB probe."""
+    s_path = RESULTS / "r13_regime_shift.json"
+    a_path = RESULTS / "r13_adapt.json"
+    if not s_path.exists():
+        return "（尚未生成：`python -m v3.regime_shift_diagnostics`）"
+    s = json.loads(s_path.read_text(encoding="utf8"))
+    pr = s["paired_rates"]
+    fe = s["fe_logistic"]
+    dd = s["decomposition"]
+    lines = ["R13 2026 标签 regime 短长段漂移诊断（同 28 组/5 指标；"
+             "仅训练标签+合法元信息）：", "",
+             f"- 配对短率 jul_sep→jan_feb：{pr['mean_short_a']} → "
+             f"{pr['mean_short_b']}，Δ **{pr['mean_delta']}**"
+             f"（CI {pr['boot_ci']}，n={pr['n_series']} 序列）",
+             f"- 固定效应 log-odds drift：**{fe['era_coef']}**"
+             f"（bootstrap CI {fe['boot_ci']}，条件随机化 "
+             f"p2s={fe['p_randomisation_two_sided']}，单尾 "
+             f"p={fe['p_randomisation_lower']}）",
+             "- 跨时代条件预测：jul_sep→jan_feb AUC 0.913（in-era 0.968）、"
+             "校准斜率 0.66、worst-group gap 0.328（in-era 0.120）→ "
+             "旧时代模型对新时代系统性失准",
+             "- 域分解：P(short) "
+             f"{dd['jul_sep']['short_rate']}→{dd['jan_feb']['short_rate']}；"
+             "P(45|long) "
+             f"{dd['jul_sep']['p45_given_long']}→"
+             f"{dd['jan_feb']['p45_given_long']}"
+             "（44:45 反转）→ **边界与端点同时漂移**",
+             ""]
+    if a_path.exists():
+        a = json.loads(a_path.read_text(encoding="utf8"))
+        lines += ["R13 新标签强调型 XGB（同特征/树数/种子/阈值；A-like "
+                  "6655 行；冻结参照 GBDT 62.2727）：", "",
+                  "| regime | score | acc | 15-46d | Δ vs all |",
+                  "|---|---|---|---|---|"]
+        for regime, m in a["regimes"].items():
+            b = m.get("bootstrap_vs_all", {})
+            lines.append(f"| {regime} | {m['score']} | "
+                         f"{m['segment_accuracy']} | "
+                         f"{m['per_lead_acc'].get('15-46d')} | "
+                         f"{b.get('mean')} |")
+        g = a["gate"]
+        lines += ["",
+                  f"- P0.5 门槛：GO = **{g['go']}**（最佳 {g.get('best')}；"
+                  f"需 +3 分且 +4pp 15-46d）",
+                  "- 判定：短段漂移**真实且方向稳定**（2026 更少短段），但"
+                  "新标签强调/换域 XGB 无实质增益（最佳 +0.07 分、+0.41pp）"
+                  "→ 按 R13 结束条件**停止该路线**；正式询问信草稿见 "
+                  "`v3/results/r13_organizer_inquiry.md`。"]
+    return "\n".join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nested", default="runs_v3_nested/full")
@@ -1057,6 +1109,7 @@ def main():
         "{{R10_SECTION}}": render_r10(),
         "{{R11_SECTION}}": render_r11(),
         "{{R12_SECTION}}": render_r12(),
+        "{{R13_SECTION}}": render_r13(),
         "{{ENVIRONMENT}}": render_environment(nested),
         "{{HISTORY_TABLE}}": render_history(),
         "{{SUBMISSION_SECTION}}": render_submission(args.final_dir, nested),

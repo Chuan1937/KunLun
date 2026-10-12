@@ -1,6 +1,6 @@
 # IACHOI V3 服务器执行报告（2026-10-09 更新｜RTX 4060 8GB 验证轮）
 
-> 生成时间：2026-10-12 22:08:09｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
+> 生成时间：2026-10-12 22:57:35｜分支 `feat/iachoi-v3-bidirectional-lag`｜PR [#5](https://github.com/Chuan1937/KunLun/pull/5)
 > 本报告的结果表由 `v3.make_report` 从 `v3/results/*` 与 `model_meta.json` 自动生成；
 > **所有分数均为本地严格时间回测，不是比赛平台成绩。未向平台提交任何内容。**
 
@@ -561,6 +561,29 @@ R12-B 受限程序搜索（量化状态机，无泄漏重训；门控 2025-07..0
 
 - 判定：修复后仍远低于门槛（R12-C A-like ≥70 未达，同网格 GBDT 62.27 / Mantis 62.88）；R12 按原门槛关闭；四个定义问题升级为最高优先级。
 
+### R13 2026 标签 regime 短长段漂移诊断（域适配前置否证）
+
+R13 2026 标签 regime 短长段漂移诊断（同 28 组/5 指标；仅训练标签+合法元信息）：
+
+- 配对短率 jul_sep→jan_feb：0.5504 → 0.408，Δ **-0.1424**（CI [-0.2124, -0.0743]，n=120 序列）
+- 固定效应 log-odds drift：**-0.5337**（bootstrap CI [-0.922, -0.2573]，条件随机化 p2s=0.0328，单尾 p=0.0164）
+- 跨时代条件预测：jul_sep→jan_feb AUC 0.913（in-era 0.968）、校准斜率 0.66、worst-group gap 0.328（in-era 0.120）→ 旧时代模型对新时代系统性失准
+- 域分解：P(short) 0.5806→0.408；P(45|long) 0.0256→0.1061（44:45 反转）→ **边界与端点同时漂移**
+
+R13 新标签强调型 XGB（同特征/树数/种子/阈值；A-like 6655 行；冻结参照 GBDT 62.2727）：
+
+| regime | score | acc | 15-46d | Δ vs all |
+|---|---|---|---|---|
+| all | 62.2735 | 0.6924 | 0.648 | None |
+| dense_only | 58.3481 | 0.669 | 0.6214 | -3.9499 |
+| w3_2026 | 62.3422 | 0.6939 | 0.6521 | 0.071 |
+| w10_2026 | 61.7381 | 0.6954 | 0.6474 | -0.526 |
+| hl30 | 61.0506 | 0.6793 | 0.635 | -1.2325 |
+| hl60 | 60.9566 | 0.6811 | 0.6356 | -1.3164 |
+
+- P0.5 门槛：GO = **False**（最佳 {'regime': 'w3_2026', 'score': 62.3422, 'gain_vs_gbdt': 0.0695, 'acc15': 0.6521, 'acc15_gain_vs_all': 0.0041}；需 +3 分且 +4pp 15-46d）
+- 判定：短段漂移**真实且方向稳定**（2026 更少短段），但新标签强调/换域 XGB 无实质增益（最佳 +0.07 分、+0.41pp）→ 按 R13 结束条件**停止该路线**；正式询问信草稿见 `v3/results/r13_organizer_inquiry.md`。
+
 | 项 | 状态 | 说明 |
 |----|------|------|
 | Dual-Stream Transformer（E4） | 本轮已实测（负结果） | 因果 96 天窗口；见上方第一段表格 |
@@ -682,6 +705,7 @@ R12-B 受限程序搜索（量化状态机，无泄漏重训；门控 2025-07..0
 | r11-p0-future-raw | A-like 2026-01-13->02-28 (primary) + robustness origin 2026-01-27->02-28; raw visible through 2026-02-28 only (no evaluation labels ever used as features) | full 62.38 / origin 63.09 / target 61.19 / pm14 62.14; controls 62.07-63.00; Mantis reference 62.88; gate threshold 65.88 | negative | Future raw adds no information: full-target bootstrap +0.86 [0.37,1.37] but the corrupted  |
 | r12-a-label-program-audit | identification 2025-07..08 / selection 2025-09 / cross-era 2026-01..02 (exposed) | update-day AUC id->09 all=0.654 (null p95 0.605) but id->dense 0.572; post-update value exact 0.005 | negative | Era shifts are real within the same groups (44/45 60/13 -> 157/442; 6-spike concentrated i |
 | r12-b-quantized-program-search | gate fit 2025-07..08; tau on 2025-09; confirmatory A-like 2026-01-14..02-28 (exposed) | selection 48.72 = persistence 48.72; A-like 46.52 = 46.52; control 46.11; oracle ceiling 89.2/89.5 | negative | The state machine collapses to persistence (tuned tau never opens the gate); the oracle-up |
+| r12-b-fix-leak-free-rerun | gate fit 2025-07..08; tau on 2025-09; confirmatory A-like 2026-01-14..02-28 (exposed) | gate AUC 0.731 (09) / 0.652 (alike); tau=0.80 selected: Sep 48.72 = persistence; A-like program 46.79 vs persistence 46.52 (+0.26 from 85 cold rows only); tau curves show every opening gate lowers the score (Sep 44.86 at tau=0.05) | negative | Leak fixed (previous run preserved as r12_program_search_invalid_leaky.json). The working  |
 
 **双向 vs 因果结论（历史轮）**：未来原始观测没有稳定增益（Transformer 双向≈因果；V2 特征+未来窗口统计双窗下降；scan 家族长窗因果优、短窗双向优，均值持平）。最终选择因果模式以规避规则解释风险；`model_meta.json.bidirectional=false`。
 
